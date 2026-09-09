@@ -30,6 +30,15 @@ x-server: &server
     SCYLLA_KEYSPACE: ${SCYLLA_KEYSPACE:-chat}
     GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
     GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    # The e2e suite runs fully parallel across three browsers, and Traefik
+    # makes them all one client IP, so the production per-IP limits (5 sign-ups
+    # an hour, etc.) would refuse most of the run. Relax the IP-keyed limits for
+    # this dev/e2e stack only; production keeps the strict defaults
+    # (deploy/dokploy.compose.yaml). Format is `<capacity>,<refill_per_second>`.
+    RATE_SIGNUP_IP: ${RATE_SIGNUP_IP:-10000,10000}
+    RATE_GUEST_IP: ${RATE_GUEST_IP:-10000,10000}
+    RATE_LOGIN_IP: ${RATE_LOGIN_IP:-10000,10000}
+    RATE_SEND_IP: ${RATE_SEND_IP:-10000,10000}
   depends_on:
     migrate:
       condition: service_completed_successfully
