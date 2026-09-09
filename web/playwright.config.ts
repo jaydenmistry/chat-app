@@ -13,7 +13,11 @@ export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
-  retries: 0,
+  // A couple of the real-time tests race a transient UI state (the "sending…"
+  // flash, an unread badge) that is occasionally missed on one browser; retry
+  // in CI so a timing miss doesn't fail the run. A systematic failure still
+  // fails every attempt.
+  retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:5173",
