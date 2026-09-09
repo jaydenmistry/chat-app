@@ -39,6 +39,12 @@ x-server: &server
     RATE_GUEST_IP: ${RATE_GUEST_IP:-10000,10000}
     RATE_LOGIN_IP: ${RATE_LOGIN_IP:-10000,10000}
     RATE_SEND_IP: ${RATE_SEND_IP:-10000,10000}
+    # Per-user/room send and mutate limits too: the history test sends 55
+    # messages in a fast loop, which the production 10/s per-user burst would
+    # reject, leaving history short.
+    RATE_SEND_USER: ${RATE_SEND_USER:-10000,10000}
+    RATE_SEND_ROOM: ${RATE_SEND_ROOM:-10000,10000}
+    RATE_MUTATE_USER: ${RATE_MUTATE_USER:-10000,10000}
   depends_on:
     migrate:
       condition: service_completed_successfully
