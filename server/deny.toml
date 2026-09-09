@@ -9,7 +9,11 @@ yanked = "deny"
 # astral-tokio-tar is unmaintained (RUSTSEC-2026-0440) with no safe upgrade. It
 # is a transitive, dev-only dependency of testcontainers (integration tests),
 # never in the production binary, so this is accepted.
-ignore = ["RUSTSEC-2026-0440"]
+#
+# chrono is unmaintained (RUSTSEC-2026-0543, all versions affected). It is a
+# transitive dependency of the scylla driver, not used directly, with no
+# alternative version to move to, so this is accepted until scylla drops it.
+ignore = ["RUSTSEC-2026-0440", "RUSTSEC-2026-0543"]
 
 [licenses]
 # Permissive licenses only. Anything else needs a deliberate exception.
