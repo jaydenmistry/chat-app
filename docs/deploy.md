@@ -1,79 +1,211 @@
-# Deploying to Dokploy
+# Deploying to Dokploy (chat.jmistry.com)
 
-The whole app is one image (`deploy/Dockerfile`): the Rust server plus the
-built web client, which the server serves from `STATIC_DIR`. Dokploy builds it,
-runs the stack in `deploy/dokploy.compose.yaml`, and puts its own Traefik in
-front. TLS and DNS are Dokploy's job; this guide covers the stack and its
-configuration.
+The whole app ships as **one image** (`deploy/Dockerfile`): the Rust server plus
+the built web client, which the server serves from `STATIC_DIR`. Dokploy builds
+it, runs the stack in `deploy/dokploy.compose.yaml`, and puts its own Traefik in
+front for TLS and routing. The live deployment is **https://chat.jmistry.com**,
+redeployed automatically on every push to `main`.
 
-## Prerequisites
+This guide is the end-to-end runbook: DNS, the GitHub OAuth app, the Dokploy
+Compose application, environment variables, the security model, verifying a
+deploy, and day-two operations.
 
-- A Dokploy host (the project's is 8 cores, 32 GB RAM).
-- A domain pointed at the host (optionally through Cloudflare).
-- For GitHub sign-in: an OAuth app whose callback is
-  `https://<your-domain>/api/auth/github/callback`.
+---
 
-## Create the app
+## 1. Architecture in one picture
 
-1. In Dokploy, create a **Compose** application from this repository with the
-   compose path `deploy/dokploy.compose.yaml`.
-2. Set the environment variables below.
-3. Add a **domain** pointing at the `server` service on port **8080**. Leave
-   sticky sessions **off** — any instance can serve any request, and the
-   design depends on that (docs/design.md 2).
-4. Deploy. The `migrate` service applies the Postgres and Scylla migrations and
-   exits; the two `server` replicas start once it succeeds.
+```
+                         Cloudflare (DNS + optional proxy, TLS)
+                                      │  CF-Connecting-IP: <real client ip>
+                                      ▼
+                        Dokploy Traefik  (TLS termination, routing)
+                                      │  ┌───────────────┐
+                           round-robin│  │  no sticky     │
+                            /readyz hc │  │  sessions      │
+                      ┌───────────────┴──┴───────┐
+                      ▼                           ▼
+                 server (replica 1)          server (replica 2)   :8080  (expose only)
+                      │        │        │
+            ┌─────────┘        │        └──────────┐
+            ▼                  ▼                   ▼
+        Postgres            Redis               ScyllaDB
+      (rooms/users)   (sessions, pub/sub,     (message history,
+                       rate limits, idemp.)     bucketed by room)
+```
 
-## Environment variables
+- **Nothing publishes a host port.** Every service is reachable only over the
+  compose network; the sole ingress is Dokploy's Traefik. This is what makes the
+  client-IP trust model safe (§5).
+- **Two stateless server replicas.** Any instance serves any request; a redeploy
+  rolls them one at a time with zero lost messages (§7).
 
-Set the secrets in Dokploy; never commit them.
+---
 
-| Variable | Required | Notes |
+## 2. Prerequisites
+
+1. **Dokploy host** — the project's is 8 cores / 32 GB RAM.
+2. **DNS** — an `A`/`AAAA` (or Cloudflare proxied) record for
+   `chat.jmistry.com` pointing at the Dokploy host.
+3. **GitHub OAuth app** (optional, enables "Sign in with GitHub"):
+   - Homepage URL: `https://chat.jmistry.com`
+   - Authorization callback URL:
+     `https://chat.jmistry.com/api/auth/github/callback`
+   - Copy the **Client ID** and generate a **Client secret**.
+
+---
+
+## 3. Create the Dokploy application
+
+1. In Dokploy, create a **Compose** application from this repository.
+2. Set the **Compose path** to `deploy/dokploy.compose.yaml`.
+3. Set the environment variables from §4.
+4. Add a **Domain**: host `chat.jmistry.com`, service **`server`**, port
+   **8080**, HTTPS on (Let's Encrypt), and **sticky sessions OFF** — any replica
+   can serve any request and the design depends on it (docs/design.md §2).
+5. **Auto-deploy**: enable deploy-on-push for `main` (or point the Dokploy
+   webhook at the GitHub repo). Every merge to `main` rebuilds and rolls the
+   stack.
+6. Deploy. The `migrate` service runs the Postgres and Scylla migrations once
+   and exits; the two `server` replicas start only after it succeeds.
+
+---
+
+## 4. Environment variables
+
+Set secrets in Dokploy's env editor; never commit them.
+
+| Variable | Required | Value for chat.jmistry.com |
 |---|---|---|
-| `PUBLIC_URL` | yes | The origin browsers load, e.g. `https://chat.example.com`. Used for the GitHub redirect and as the default allowed origin. |
-| `POSTGRES_PASSWORD` | yes | Postgres superuser password. |
-| `ALLOWED_ORIGINS` | no | Defaults to `PUBLIC_URL`; a comma-separated list if the app is reached from more than one origin. |
-| `CLIENT_IP_HEADER` | no | Defaults to `CF-Connecting-IP`. The header the real client IP arrives in (see below). |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | no | Enable GitHub sign-in. Set both or neither. |
-| `SCYLLA_SMP` / `SCYLLA_MEMORY` | no | Shards and memory for Scylla (default `2` / `4G`). Raise to fit the host. |
-| `SCYLLA_REPLICATION_FACTOR` | no | `1` for a single node. |
-| `RUST_LOG` | no | Log filter; default `info`. |
+| `PUBLIC_URL` | **yes** | `https://chat.jmistry.com` — the origin browsers load. Drives the GitHub redirect, the default allowed origin, **HSTS and `Secure` `__Host-` cookies** (they turn on automatically because it is `https://`). |
+| `POSTGRES_PASSWORD` | **yes** | a long random secret. |
+| `ALLOWED_ORIGINS` | no | defaults to `PUBLIC_URL`. Comma-separated list only if the app is reached from more than one origin. |
+| `CLIENT_IP_HEADER` | no | defaults to `CF-Connecting-IP`. If you do **not** proxy through Cloudflare, set this to the header Traefik forwards the real client IP in (e.g. `X-Forwarded-For`). See §5 — getting this wrong breaks the per-IP rate limits. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | no | from §2.3. Set **both or neither**. |
+| `SCYLLA_SMP` / `SCYLLA_MEMORY` | no | shards / memory for Scylla (default `2` / `4G`). Raise to fit the host. |
+| `SCYLLA_REPLICATION_FACTOR` | no | `1` for a single Scylla node. |
+| `RUST_LOG` | no | log filter; default `info`. |
 
-## The client-IP header
+`PUBLIC_URL` being `https://` is the single switch that puts the whole app into
+"production security" mode: HSTS is emitted, cookies become `__Host-`-prefixed
+and `Secure`, and the CSP upgrades insecure requests. There is no separate flag
+to forget.
 
-The per-IP rate limits (sign-up, guest, login) read the client IP from
-`CLIENT_IP_HEADER`. That is only safe because port 8080 is **not reachable
-except through the proxy** — nothing in the compose publishes a host port, so
-the only way in is Dokploy's Traefik, which sets the header. Do not publish
-8080 to the host or the internet, or a client could spoof its IP and bypass the
-limits (docs/design.md 11.1).
+---
 
-## Keep `/metrics` internal
+## 5. The client-IP trust model (read before changing ingress)
 
-`GET /metrics` (Prometheus) is served on the app port, so it is reachable at
-`https://<your-domain>/metrics` unless the proxy blocks it. Add a Traefik rule
-(or Cloudflare firewall rule) that refuses `/metrics` from the public internet
-and scrape it over the internal network instead (docs/design.md 13).
+The per-IP rate limits (sign-up, guest, login, sends) read the client IP from
+`CLIENT_IP_HEADER`. The server **trusts that header unconditionally** — which is
+safe **only** because port 8080 is not reachable except through the proxy.
+Nothing in the compose publishes a host port, so the only path in is Traefik,
+which overwrites the header with the true peer address.
 
-## Deploys and restarts
+**Do not** publish 8080 to the host or the internet, and **do not** point the
+domain at the server without a proxy in between. Either would let a client send
+a forged `CF-Connecting-IP` and bypass every per-IP limit (docs/design.md §11.1).
 
-A redeploy recreates the `server` replicas. On SIGTERM each instance drains:
-`/readyz` starts failing (Traefik stops sending it traffic), every socket gets
-a `reconnect` frame with a short randomised delay, and then the socket closes.
-Clients reconnect to the other instance and resync, so a deploy is a brief
-blip, not lost messages (docs/design.md 13). Keep at least two replicas so one
-is always up during a rolling redeploy.
+If you run Cloudflare in front of Dokploy, keep the default
+`CF-Connecting-IP`. If Traefik is the edge, set `CLIENT_IP_HEADER=X-Forwarded-For`.
 
-## Operator commands
+---
 
-Run these in a `server` container with `docker exec` (there is no UI or
-endpoint for them):
+## 6. Security headers and `/metrics`
+
+**The server sets its own security headers on every response**
+(`server/src/http/security.rs`), so there is nothing to configure in Traefik for
+them. (Status: this middleware is being added in the Phase 4 hardening pass; the
+set below is the target configuration.) They are:
+
+- `Content-Security-Policy` — `default-src 'self'`; no third-party origins; the
+  WebSocket connects same-origin; `frame-ancestors 'none'`, `base-uri 'none'`,
+  `object-src 'none'`, `form-action 'self'`; `upgrade-insecure-requests` in
+  production.
+- `Strict-Transport-Security` — `max-age=63072000; includeSubDomains; preload`
+  (emitted only when `PUBLIC_URL` is `https://`).
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Resource-Policy: same-origin`, and a restrictive
+  `Permissions-Policy` (camera, microphone, geolocation, etc. all denied).
+
+You can confirm them after deploy with
+`curl -sI https://chat.jmistry.com | grep -i -E 'content-security|strict-transport|x-content|x-frame|referrer|permissions|cross-origin'`
+or a scan at https://securityheaders.com (target: A/A+).
+
+**`GET /metrics`** (Prometheus) is served on the app port, so without a rule it
+is reachable at `https://chat.jmistry.com/metrics`. Add a Traefik middleware (or
+a Cloudflare WAF rule) that **blocks `/metrics` from the public internet** and
+scrape it over the internal network instead (docs/design.md §13). A ready-made
+Traefik file-provider snippet is in §9.
+
+---
+
+## 7. Deploys, auto-deploy, and the reconnect blip
+
+A push to `main` triggers a rebuild and a rolling recreate of the `server`
+replicas. On SIGTERM each instance **drains gracefully**:
+
+1. `/readyz` starts returning 503, so Traefik stops routing new traffic to it.
+2. Every open socket is sent a `reconnect` frame with a short randomised delay.
+3. The sockets close; clients reconnect to the healthy replica and resync.
+
+So a deploy is a sub-second blip for connected users, not lost messages
+(docs/design.md §13). **Keep `replicas: 2`** (the default) so one instance is
+always up during the roll.
+
+---
+
+## 8. Verify a deployment
+
+```bash
+# Health (public):
+curl -sf https://chat.jmistry.com/healthz          # -> ok
+curl -sf https://chat.jmistry.com/readyz | jq       # all deps true, shutting_down:false
+
+# Security headers (expect CSP, HSTS, nosniff, DENY, ...):
+curl -sI https://chat.jmistry.com | grep -iE 'content-security|strict-transport|x-content|x-frame|referrer|permissions|cross-origin'
+
+# /metrics must NOT be reachable publicly (expect 403/404 after the §9 rule):
+curl -s -o /dev/null -w '%{http_code}\n' https://chat.jmistry.com/metrics
+
+# GitHub sign-in config is live:
+curl -s https://chat.jmistry.com/api/auth/config | jq
+```
+
+Then open https://chat.jmistry.com, use **Try as guest**, send a message in a
+demo room, and open a second browser to confirm real-time fan-out.
+
+---
+
+## 9. Keep `/metrics` internal (Traefik snippet)
+
+Attach a middleware on the router that serves `chat.jmistry.com` to return 403
+for `/metrics` (and scrape from inside the compose network at
+`http://server:8080/metrics`):
+
+```yaml
+# Dokploy → Traefik file provider (adjust router/service names to your stack)
+http:
+  middlewares:
+    block-metrics:
+      replacePathRegex:
+        regex: "^/metrics$"
+        replacement: "/__blocked"   # 404s, or use an ipAllowList middleware instead
+```
+
+Prefer an `ipAllowList` middleware restricted to your monitoring network if you
+scrape from outside the compose network.
+
+---
+
+## 10. Operator commands
+
+Run inside a `server` container (there is no UI or HTTP endpoint for these):
 
 ```bash
 # Suspend an account: ends its sessions and refuses future logins.
 docker exec <container> /app/server admin ban <handle>
 
-# Delete a single message (fans out like the author's own delete).
+# Delete a single message (fans out exactly like the author's own delete).
 docker exec <container> /app/server admin delete-message <room_id> <message_id>
 
 # Rebuild a room's search index (e.g. after a Redis flush).
@@ -83,13 +215,16 @@ docker exec <container> /app/server reindex --room <room_id>
 docker exec <container> /app/server reclaim --room <room_id>
 ```
 
-`admin delete-message`, `reindex` and `reclaim` connect to the stores
-themselves; `delete-message` briefly leases a worker ID, so it takes a few
-seconds to start.
+`admin delete-message`, `reindex` and `reclaim` connect to the stores directly;
+`delete-message` briefly leases a worker ID, so it takes a few seconds to start.
 
-## Data and backups
+---
+
+## 11. Data and backups
 
 Postgres, Redis and Scylla each keep a named volume. Registered users' data is
-kept indefinitely; guests and the demo rooms expire on their own (docs/design.md
-11). Backups are out of scope for v1 (Phase 0) — snapshot the volumes at the
-host or storage layer if you need them.
+kept indefinitely; guests and the demo rooms expire on their own
+(docs/design.md §11). Backups are out of scope for v1 (Phase 0) — snapshot the
+volumes at the host or storage layer if you need them. Redis runs with AOF
+(`appendfsync everysec`, `noeviction`) so sessions and idempotency keys survive
+a restart.
