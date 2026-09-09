@@ -13,7 +13,7 @@ name: chat
 
 x-server: &server
   build:
-    context: .
+    context: ..
     dockerfile: deploy/Dockerfile
   image: chat-app:latest
   restart: unless-stopped
