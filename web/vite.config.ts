@@ -9,6 +9,12 @@ export default defineConfig(({ mode }) => {
   const backend = loadEnv(mode, ".", "").BACKEND_URL || "http://localhost:8080";
   return {
     plugins: [react()],
+    build: {
+      // No inline module-preload polyfill script: it would violate the strict
+      // `script-src 'self'` CSP the server sends. Modern browsers (the targets)
+      // support modulepreload natively.
+      modulePreload: { polyfill: false },
+    },
     server: {
       host: true,
       port: 5173,

@@ -112,9 +112,8 @@ If you run Cloudflare in front of Dokploy, keep the default
 ## 6. Security headers and `/metrics`
 
 **The server sets its own security headers on every response**
-(`server/src/http/security.rs`), so there is nothing to configure in Traefik for
-them. (Status: this middleware is being added in the Phase 4 hardening pass; the
-set below is the target configuration.) They are:
+(`server/crates/server/src/http/security.rs`), so there is nothing to configure
+in Traefik for them. They are:
 
 - `Content-Security-Policy` — `default-src 'self'`; no third-party origins; the
   WebSocket connects same-origin; `frame-ancestors 'none'`, `base-uri 'none'`,

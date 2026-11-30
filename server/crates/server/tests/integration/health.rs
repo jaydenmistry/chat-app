@@ -76,6 +76,50 @@ pub async fn unknown_api_routes_are_json_404(infra: Arc<Infra>) {
     expect_error(resp, StatusCode::NOT_FOUND, ErrorCode::NotFound).await;
 }
 
+/// Every response carries the security headers (docs/deploy.md 6). The test
+/// harness serves over `https://app.test`, so this exercises the production
+/// path: HSTS and `upgrade-insecure-requests` are present alongside the rest.
+pub async fn security_headers_are_set(infra: Arc<Infra>) {
+    let app = TestApp::spawn(&infra).await;
+    let resp = app.get("/healthz").send().await.unwrap();
+    let h = resp.headers();
+
+    let csp = h
+        .get("content-security-policy")
+        .expect("CSP present")
+        .to_str()
+        .unwrap();
+    assert!(csp.contains("default-src 'self'"), "strict CSP: {csp}");
+    assert!(
+        csp.contains("script-src 'self'"),
+        "strict script-src: {csp}"
+    );
+    assert!(csp.contains("frame-ancestors 'none'"), "no framing: {csp}");
+    assert!(
+        csp.contains("upgrade-insecure-requests"),
+        "upgrade over https: {csp}"
+    );
+
+    assert_eq!(h.get("x-content-type-options").unwrap(), "nosniff");
+    assert_eq!(h.get("x-frame-options").unwrap(), "DENY");
+    assert_eq!(h.get("referrer-policy").unwrap(), "no-referrer");
+    assert_eq!(h.get("cross-origin-opener-policy").unwrap(), "same-origin");
+    assert_eq!(
+        h.get("cross-origin-resource-policy").unwrap(),
+        "same-origin"
+    );
+    assert!(
+        h.get("permissions-policy").is_some(),
+        "permissions policy set"
+    );
+
+    // Served over HTTPS, so HSTS is pinned.
+    assert_eq!(
+        h.get("strict-transport-security").unwrap(),
+        "max-age=63072000; includeSubDomains; preload"
+    );
+}
+
 /// The value of an unlabelled metric line (`name value`), or 0 if absent.
 fn metric_value(body: &str, name: &str) -> f64 {
     body.lines()

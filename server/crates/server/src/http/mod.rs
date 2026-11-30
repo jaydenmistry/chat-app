@@ -9,6 +9,7 @@ pub mod messages;
 pub mod origin;
 pub mod rooms;
 pub mod search;
+pub mod security;
 
 use std::time::Duration;
 
@@ -34,6 +35,9 @@ const BODY_LIMIT: usize = 64 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn router(state: AppState) -> Router {
+    // HSTS and `upgrade-insecure-requests` only when served over HTTPS.
+    let secure = security::Secure(state.config.public_url.starts_with("https://"));
+
     let api = Router::new()
         .route("/auth/config", get(auth::config))
         .route("/auth/signup", post(auth::signup))
@@ -116,5 +120,10 @@ pub fn router(state: AppState) -> Router {
     )
     .layer(PropagateRequestIdLayer::x_request_id())
     .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
+    // Outermost, so the security headers land on every response.
+    .layer(middleware::from_fn_with_state(
+        secure,
+        security::set_headers,
+    ))
     .with_state(state)
 }
