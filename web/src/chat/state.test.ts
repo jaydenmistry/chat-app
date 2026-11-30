@@ -62,6 +62,28 @@ describe("chat state", () => {
     expect(unreadLabel(joined)).toBe("1");
   });
 
+  it("counts unread from history loaded for a room it isn't viewing", () => {
+    // Join r3 without selecting it; we keep viewing r1.
+    let s = reducer(withRooms, { type: "roomJoined", room: room("r3", "gamma") });
+    expect(s.activeRoomId).toBe("r1");
+    // History for r3 arrives carrying a message live delivery missed.
+    s = reducer(s, {
+      type: "history",
+      roomId: "r3",
+      page: { messages: [msg("7", "r3", "bob")], next_before: null, change_cursor: "0" },
+      replace: false,
+    });
+    expect(must(s.rooms.find((r) => r.id === "r3")).unread).toBe(1);
+    // History for the room we're viewing doesn't inflate unread (markRead owns it).
+    s = reducer(s, {
+      type: "history",
+      roomId: "r1",
+      page: { messages: [msg("8", "r1", "bob")], next_before: null, change_cursor: "0" },
+      replace: false,
+    });
+    expect(must(s.rooms.find((r) => r.id === "r1")).unread).toBe(0);
+  });
+
   it("drops an expired guest's messages but keeps everyone else's", () => {
     let s = reducer(withRooms, {
       type: "messages",

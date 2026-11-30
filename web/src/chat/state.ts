@@ -319,7 +319,19 @@ export function reducer(state: ChatState, action: Action): ChatState {
           [action.roomId]: { ...room, olderCursor: action.page.next_before, loaded: true, changeCursor },
         },
       };
-      return settle(withPage, action.roomId, items, action.page.messages);
+      const settled = settle(withPage, action.roomId, items, action.page.messages);
+      // Loading history for a room we aren't viewing (e.g. right after joining)
+      // can surface messages live delivery missed in the subscription gap.
+      // Reconcile its unread from what we fetched; the active room is read as
+      // it's viewed, so leave it to `markRead`.
+      const info = settled.rooms.find((r) => r.id === action.roomId);
+      if (action.roomId === settled.activeRoomId || !info) return settled;
+      const count = countUnread(settled, action.roomId, info.last_read_id);
+      return updateRoom(settled, action.roomId, (r) => ({
+        ...r,
+        unread: Math.min(Math.max(r.unread, count), UNREAD_CAP),
+        unread_capped: r.unread_capped || count > UNREAD_CAP,
+      }));
     }
     case "messages":
       return withMessages(state, action.roomId, action.messages);

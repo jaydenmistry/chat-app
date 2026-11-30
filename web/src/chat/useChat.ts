@@ -192,14 +192,22 @@ export function useChat(me: Me, onSessionEnded: () => void) {
           // Refresh the room list so the raised floor and unread count follow.
           void loadRooms();
           break;
-        case "room.joined":
+        case "room.joined": {
           dispatch({ type: "roomJoined", room: frame.room });
           if (frame.room.dm_peer) dispatch({ type: "profiles", profiles: [frame.room.dm_peer] });
-          // A message sent right after the room is created can reach us before
-          // (or racing) this frame, so the incremental unread count misses it.
-          // Reconcile from the server, which counts unread authoritatively.
-          void loadRooms();
+          // The server subscribes us before it sends this frame, but a message
+          // sent in the brief gap just before that subscription exists only in
+          // history (realtime/subscriber: "route, then subscribe, then tell the
+          // sockets … once they hear room.joined and load history, live
+          // delivery is already on"). Load that history now, so a message we
+          // missed — and its unread count — shows without opening the room.
+          const joinedId = frame.room.id;
+          void api.history(joinedId).then(
+            (page) => dispatch({ type: "history", roomId: joinedId, page, replace: false }),
+            () => {},
+          );
           break;
+        }
         case "room.left": {
           const room = stateRef.current.rooms.find((r) => r.id === frame.room_id);
           const name = room?.name ?? "a conversation";
