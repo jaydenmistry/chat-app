@@ -80,20 +80,26 @@ export const api = {
   rooms: () => request<RoomInfo[]>("GET", "/rooms"),
   publicRooms: () => request<PublicRoom[]>("GET", "/rooms/public"),
   createRoom: (name: string, kind: "public" | "private") => request<RoomInfo>("POST", "/rooms", { name, kind }),
-  joinRoom: (id: string) => request<RoomInfo>("POST", `/rooms/${id}/join`),
-  leaveRoom: (id: string) => request<undefined>("POST", `/rooms/${id}/leave`),
-  deleteRoom: (id: string) => request<undefined>("DELETE", `/rooms/${id}`),
-  members: (id: string) => request<Member[]>("GET", `/rooms/${id}/members`),
-  removeMember: (roomId: string, userId: string) => request<undefined>("DELETE", `/rooms/${roomId}/members/${userId}`),
-  createInvite: (roomId: string) => request<Invite>("POST", `/rooms/${roomId}/invites`),
+  joinRoom: (id: string) => request<RoomInfo>("POST", `/rooms/${encodeURIComponent(id)}/join`),
+  leaveRoom: (id: string) => request<undefined>("POST", `/rooms/${encodeURIComponent(id)}/leave`),
+  deleteRoom: (id: string) => request<undefined>("DELETE", `/rooms/${encodeURIComponent(id)}`),
+  members: (id: string) => request<Member[]>("GET", `/rooms/${encodeURIComponent(id)}/members`),
+  removeMember: (roomId: string, userId: string) =>
+    request<undefined>("DELETE", `/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(userId)}`),
+  createInvite: (roomId: string) => request<Invite>("POST", `/rooms/${encodeURIComponent(roomId)}/invites`),
   acceptInvite: (code: string) => request<RoomInfo>("POST", `/invites/${encodeURIComponent(code)}/accept`),
   openDm: (handle: string) => request<RoomInfo>("POST", "/dms", { handle }),
   profiles: (ids: string[]) => request<UserProfile[]>("GET", `/users?ids=${ids.map(encodeURIComponent).join(",")}`),
-  history: (roomId: string, before?: string) =>
-    request<HistoryPage>("GET", `/rooms/${roomId}/messages${before ? `?before=${before}` : ""}`),
+  history: (roomId: string, before?: string) => {
+    const query = before ? `?before=${encodeURIComponent(before)}` : "";
+    return request<HistoryPage>("GET", `/rooms/${encodeURIComponent(roomId)}/messages${query}`);
+  },
   sync: (rooms: SyncCursor[]) => request<SyncResponse>("POST", "/sync", { rooms }),
   receipts: (roomId: string, messageId: string) =>
-    request<Receipts>("GET", `/rooms/${roomId}/receipts?message_id=${messageId}`),
+    request<Receipts>(
+      "GET",
+      `/rooms/${encodeURIComponent(roomId)}/receipts?message_id=${encodeURIComponent(messageId)}`,
+    ),
   search: (q: string, options: { roomId?: string; before?: string } = {}) => {
     const params = new URLSearchParams({ q });
     if (options.roomId) params.set("room_id", options.roomId);
