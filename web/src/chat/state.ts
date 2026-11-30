@@ -265,14 +265,25 @@ export function reducer(state: ChatState, action: Action): ChatState {
       return { ...state, rooms, activeRoomId, messages };
     }
     case "roomJoined": {
-      const rooms = sortRooms([...state.rooms.filter((r) => r.id !== action.room.id), action.room]);
+      // A message for this room can arrive before we learn we joined it: the
+      // `created` reducer can't count unread for a room it doesn't know yet, so
+      // the increment is dropped. Reconcile from any messages already received
+      // (e.g. a DM's first message racing its `room.joined` frame).
+      const local = countUnread(state, action.room.id, action.room.last_read_id);
+      const count = Math.max(action.room.unread, local);
+      const joinedRoom = {
+        ...action.room,
+        unread: Math.min(count, UNREAD_CAP),
+        unread_capped: action.room.unread_capped || count > UNREAD_CAP,
+      };
+      const rooms = sortRooms([...state.rooms.filter((r) => r.id !== joinedRoom.id), joinedRoom]);
       const joinSeq = state.joinSeq + 1;
       return {
         ...state,
         rooms,
         joinSeq,
-        joinedAt: { ...state.joinedAt, [action.room.id]: joinSeq },
-        activeRoomId: action.select || !state.activeRoomId ? action.room.id : state.activeRoomId,
+        joinedAt: { ...state.joinedAt, [joinedRoom.id]: joinSeq },
+        activeRoomId: action.select || !state.activeRoomId ? joinedRoom.id : state.activeRoomId,
       };
     }
     case "roomLeft": {

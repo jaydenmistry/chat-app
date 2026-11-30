@@ -49,6 +49,19 @@ describe("chat state", () => {
     expect(s.notice).toBe("You were removed from alpha");
   });
 
+  it("counts a message that arrived before its room.joined", () => {
+    // A DM's first message can reach us before the room.joined frame; the
+    // `created` reducer can't count it against a room it doesn't know yet.
+    let s = reducer(initialState("me"), { type: "created", message: msg("5", "dm1", "bob"), viewing: false });
+    expect(s.rooms).toHaveLength(0);
+    // room.joined then arrives carrying the server's stale unread of 0.
+    const dm: RoomInfo = { ...room("dm1", ""), kind: "dm", unread: 0 };
+    s = reducer(s, { type: "roomJoined", room: dm });
+    const joined = must(s.rooms.find((r) => r.id === "dm1"));
+    expect(joined.unread).toBe(1);
+    expect(unreadLabel(joined)).toBe("1");
+  });
+
   it("drops an expired guest's messages but keeps everyone else's", () => {
     let s = reducer(withRooms, {
       type: "messages",
