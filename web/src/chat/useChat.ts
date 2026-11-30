@@ -195,6 +195,10 @@ export function useChat(me: Me, onSessionEnded: () => void) {
         case "room.joined":
           dispatch({ type: "roomJoined", room: frame.room });
           if (frame.room.dm_peer) dispatch({ type: "profiles", profiles: [frame.room.dm_peer] });
+          // A message sent right after the room is created can reach us before
+          // (or racing) this frame, so the incremental unread count misses it.
+          // Reconcile from the server, which counts unread authoritatively.
+          void loadRooms();
           break;
         case "room.left": {
           const room = stateRef.current.rooms.find((r) => r.id === frame.room_id);
