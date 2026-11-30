@@ -35,10 +35,15 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
   const active = state.rooms.find((r) => r.id === state.activeRoomId) ?? null;
   const rooms = state.rooms.filter((r) => r.kind !== "dm");
   const dms = state.rooms.filter((r) => r.kind === "dm");
+  // A `<Modal>` is a real modal dialog: while one is open the rest of the page
+  // is inert, so nothing behind it (the composer especially) can be typed into
+  // or tabbed to until it closes. Without this a send fired right after opening
+  // a dialog could land in the previously active room.
+  const dialogOpen = dialog !== "none";
 
   return (
     <div className="chat">
-      <aside className="sidebar" aria-label="Rooms">
+      <aside className="sidebar" aria-label="Rooms" inert={dialogOpen}>
         <div className="sidebar-head">
           <strong>Chat</strong>
           <ConnectionPill state={state.connection} />
@@ -116,7 +121,7 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
         </div>
       </aside>
 
-      <main className="room">
+      <main className="room" inert={dialogOpen}>
         {state.notice && (
           <div className="notice" role="status">
             {state.notice}
@@ -138,7 +143,7 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
             onClose={() => setSearching(null)}
           />
         ) : active ? (
-          <RoomView key={active.id} me={me} room={active} state={state} members={members} actions={actions} />
+          <RoomView key={active.id} me={me} room={active} state={state} members={members} actions={actions} locked={dialogOpen} />
         ) : (
           <div className="empty">
             <p>You're not in any rooms yet.</p>

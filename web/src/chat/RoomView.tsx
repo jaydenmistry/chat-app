@@ -22,12 +22,15 @@ export function RoomView({
   state,
   members,
   actions,
+  locked = false,
 }: {
   me: Me;
   room: RoomInfo;
   state: ChatState;
   members: Member[];
   actions: Actions;
+  /** True while a modal dialog is open: the composer can't be typed into. */
+  locked?: boolean;
 }) {
   const [showMembers, setShowMembers] = useState(false);
   const [invite, setInvite] = useState<string | null>(null);
@@ -167,7 +170,7 @@ export function RoomView({
         {typing.length === 1 && `${name(typing[0] ?? "")} is typing…`}
         {typing.length > 1 && `${typing.length} people are typing…`}
       </p>
-      <Composer roomId={room.id} actions={actions} label={`Message ${roomLabel(room)}`} />
+      <Composer roomId={room.id} actions={actions} label={`Message ${roomLabel(room)}`} locked={locked} />
     </div>
   );
 }
@@ -519,7 +522,7 @@ function MessageItem({
   );
 }
 
-function Composer({ roomId, actions, label }: { roomId: string; actions: Actions; label: string }) {
+function Composer({ roomId, actions, label, locked }: { roomId: string; actions: Actions; label: string; locked: boolean }) {
   const [text, setText] = useState("");
   const bytes = new TextEncoder().encode(text.trim()).length;
   const tooLong = bytes > MAX_CONTENT_BYTES;
@@ -552,6 +555,7 @@ function Composer({ roomId, actions, label }: { roomId: string; actions: Actions
         placeholder={label}
         value={text}
         rows={2}
+        disabled={locked}
         onChange={(e) => {
           setText(e.target.value);
           if (e.target.value.trim() !== "") actions.typing(roomId);
@@ -560,7 +564,7 @@ function Composer({ roomId, actions, label }: { roomId: string; actions: Actions
       />
       <div className="composer-side">
         {tooLong && <span className="error">{bytes}/{MAX_CONTENT_BYTES} bytes</span>}
-        <button type="submit" disabled={text.trim() === "" || tooLong}>
+        <button type="submit" disabled={locked || text.trim() === "" || tooLong}>
           Send
         </button>
       </div>
