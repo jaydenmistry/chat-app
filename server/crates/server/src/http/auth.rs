@@ -26,7 +26,7 @@ use crate::{
         token, validate,
     },
     http::{
-        client_ip::ClientIp,
+        client_ip::{self, ClientIp},
         cookies::Cookie,
         error::{ApiJson, AppError},
     },
@@ -85,7 +85,7 @@ pub async fn signup(
         "signup",
         "too many sign-up attempts; try again later",
         &[(
-            format!("rl:signup:ip:{ip}"),
+            format!("rl:signup:ip:{}", client_ip::rate_limit_key(ip)),
             state.config.rate_limits.signup_ip,
         )],
     )
@@ -122,7 +122,9 @@ pub async fn signup(
         CreateUserError::Db(err) => err.into(),
     })?;
 
-    let cookie = session::start(&state, &user, user_agent(&headers), ip).await?;
+    let cookie = session::start(&state, &user, user_agent(&headers), ip)
+        .await?
+        .cookie;
     tracing::info!(user_id = %user.id, "account created");
     Ok(signed_in(StatusCode::CREATED, cookie, &user))
 }
@@ -141,6 +143,13 @@ pub async fn login(
     // Limited per IP and per account (docs/design.md 11.1), so neither a
     // single host nor a single target can be hammered. The account bucket is
     // keyed by a hash of the email, not the email itself.
+    //
+    // Accepted tradeoff: because the per-account bucket is checked before the
+    // password is verified (to cap online guessing against one account),
+    // someone who knows an email can keep that bucket empty and briefly lock
+    // the real owner out. The window is just the bucket's refill time, and no
+    // credential is exposed; hardening it (e.g. an allowance for IPs that have
+    // signed in before) is future work. See docs/design.md 11.1.
     let account = token::sha256(email.as_bytes())[..16]
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -151,7 +160,7 @@ pub async fn login(
         "too many sign-in attempts; try again later",
         &[
             (
-                format!("rl:login:ip:{ip}"),
+                format!("rl:login:ip:{}", client_ip::rate_limit_key(ip)),
                 state.config.rate_limits.login_ip,
             ),
             (
@@ -173,8 +182,28 @@ pub async fn login(
     if user.banned_at.is_some() {
         return Err(AppError::Forbidden("this account is suspended"));
     }
-    let cookie = session::start(&state, &user, user_agent(&headers), ip).await?;
-    Ok(signed_in(StatusCode::OK, cookie, &user))
+    let started = session::start(&state, &user, user_agent(&headers), ip).await?;
+    // A ban that committed between the check above and the session insert
+    // would have missed this session when it revoked the account's others
+    // (admin.rs `ban`). Re-check and undo, so no banned session survives.
+    if is_banned_now(&state, user.id).await {
+        let _ = session::end(&state, &started.session).await;
+        return Err(AppError::Forbidden("this account is suspended"));
+    }
+    Ok(signed_in(StatusCode::OK, started.cookie, &user))
+}
+
+/// Re-reads the account's suspension flag. A storage error is treated as
+/// "banned" so the race never resolves in the attacker's favour.
+async fn is_banned_now(state: &AppState, user_id: Uuid) -> bool {
+    match users::find_by_id(&state.pg, user_id).await {
+        Ok(Some(user)) => user.banned_at.is_some(),
+        Ok(None) => true,
+        Err(err) => {
+            tracing::warn!(error = %err, "re-checking ban after sign-in failed");
+            true
+        }
+    }
 }
 
 pub async fn guest(
@@ -187,7 +216,7 @@ pub async fn guest(
         "guest",
         "too many guest accounts from here; try again later",
         &[(
-            format!("rl:guest:ip:{ip}"),
+            format!("rl:guest:ip:{}", client_ip::rate_limit_key(ip)),
             state.config.rate_limits.guest_ip,
         )],
     )
@@ -212,7 +241,9 @@ pub async fn guest(
     }
     let user =
         created.ok_or_else(|| AppError::internal(anyhow::anyhow!("no free guest handle")))?;
-    let cookie = session::start(&state, &user, user_agent(&headers), ip).await?;
+    let cookie = session::start(&state, &user, user_agent(&headers), ip)
+        .await?
+        .cookie;
     Ok(signed_in(StatusCode::CREATED, cookie, &user))
 }
 
@@ -322,6 +353,9 @@ pub async fn github_callback(
     let github = state.config.github.as_ref().ok_or(AppError::NotFound)?;
     let clear_nonce = (SET_COOKIE, state.cookies.clear(Cookie::OauthNonce));
     let failed = |reason: &str| {
+        // The reason can include attacker-controlled text (GitHub's `error`
+        // query value, or an error string), so cap its length before logging.
+        let reason: String = reason.chars().take(200).collect();
         tracing::warn!(reason, "github sign-in failed");
         (
             StatusCode::SEE_OTHER,
@@ -349,12 +383,18 @@ pub async fn github_callback(
         return Ok(failed("account suspended"));
     }
 
-    let session_cookie = session::start(&state, &user, user_agent(&headers), ip).await?;
+    let started = session::start(&state, &user, user_agent(&headers), ip).await?;
+    // Same ban re-check as the password path: undo a session created in the
+    // window where a ban revoked the account's others.
+    if is_banned_now(&state, user.id).await {
+        let _ = session::end(&state, &started.session).await;
+        return Ok(failed("account suspended"));
+    }
     Ok((
         StatusCode::SEE_OTHER,
         AppendHeaders([
             (LOCATION, HeaderValue::from_static("/")),
-            (SET_COOKIE, session_cookie),
+            (SET_COOKIE, started.cookie),
             clear_nonce,
         ]),
     )

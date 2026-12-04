@@ -172,6 +172,8 @@ impl Infra {
             public_url: TEST_ORIGIN.into(),
             allowed_origins: vec![TEST_ORIGIN.into()],
             client_ip_header: None,
+            trusted_proxy_count: 1,
+            metrics_token: None,
             log_format: LogFormat::Pretty,
             static_dir: None,
             database_url: Secret::new(database_url),
@@ -203,6 +205,8 @@ impl Infra {
                     room_create_user: big,
                     join_user: big,
                     join_guest: big,
+                    search_user: big,
+                    read_user: big,
                 }
             },
             // Long by default so ordinary tests don't run it; the guest

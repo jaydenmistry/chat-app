@@ -23,6 +23,7 @@ use crate::{
         rooms::profile_of_member,
     },
     permissions::{self, Action},
+    rate_limit,
     state::AppState,
 };
 
@@ -37,6 +38,22 @@ const MAX_SYNC_ROOMS: usize = 100;
 /// ID; 5 s covers that with margin (docs/design.md 16.1). The change feed's
 /// cursor is backed off the same way, for the same reason.
 pub const RESUME_OVERLAP_MS: u64 = 5_000;
+
+/// Limits history, sync and receipts together, per user: each can read a lot
+/// of Scylla, so an authenticated client shouldn't be able to run them in a
+/// tight loop (docs/design.md 11.1).
+async fn limit_read(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
+    rate_limit::enforce(
+        &mut state.redis.clone(),
+        "read",
+        "you're loading messages too fast; slow down",
+        &[(
+            format!("rl:read:u:{user_id}"),
+            state.config.rate_limits.read_user,
+        )],
+    )
+    .await
+}
 
 /// A stored message as the API shows it. `reactions` are as `viewer` sees
 /// them (`me`).
@@ -122,6 +139,7 @@ pub async fn history(
     Path(room_id): Path<Uuid>,
     Query(query): Query<HistoryQuery>,
 ) -> Result<Json<HistoryPage>, AppError> {
+    limit_read(&state, session.user_id).await?;
     let membership = rooms::membership(&state.pg, room_id, session.user_id).await?;
     permissions::check(Action::Read, membership.as_ref(), false)?;
     let membership = membership.expect("checked above");
@@ -154,6 +172,7 @@ pub async fn sync(
     session: CurrentSession,
     ApiJson(req): ApiJson<SyncRequest>,
 ) -> Result<Json<SyncResponse>, AppError> {
+    limit_read(&state, session.user_id).await?;
     if req.rooms.len() > MAX_SYNC_ROOMS {
         return Err(AppError::invalid("rooms", "at most 100 rooms per sync"));
     }
@@ -232,6 +251,7 @@ pub async fn receipts(
     Path(room_id): Path<Uuid>,
     Query(query): Query<ReceiptsQuery>,
 ) -> Result<Json<Receipts>, AppError> {
+    limit_read(&state, session.user_id).await?;
     let membership = rooms::membership(&state.pg, room_id, session.user_id).await?;
     permissions::check(Action::Read, membership.as_ref(), false)?;
     let row = rooms::receipts(

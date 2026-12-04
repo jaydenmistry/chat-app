@@ -883,13 +883,37 @@ config variable. Starting values:
 | Login | IP: 20 per 10 min; account: 10 per 10 min |
 | Room creation | user: 10/day |
 | Join or DM creation | user: 30/hour (guests 10) |
+| Search | user: 30/min |
+| History, sync, receipts (shared) | user: 120/min |
+| Inbound WebSocket frames | connection: 60 burst, 30/s (in memory) |
 
-Rejections increment `rate_limit_rejections_total{action}`.
+Rejections increment `rate_limit_rejections_total{action}`. The last row is a
+per-connection in-memory token bucket in the WebSocket reader, not a Redis
+bucket: it bounds every inbound frame (sends, edits, read marks, typing,
+presence) so one socket can't flood the server with cheap frames. A connection
+that exceeds it is closed (`4008`) and may reconnect. Read marks are not
+throttled (they are forward-only and drive unread counts and receipts); the
+frame budget bounds them instead. Per-connection typing state is kept in a
+capped map, so random room IDs can't grow it without bound.
 
 **Client IP.** Behind Cloudflare and Traefik, the server reads the client IP
 from the header named in `CLIENT_IP_HEADER` (`CF-Connecting-IP` in prod).
 This is safe only because the app port is not reachable except through the
-proxy. The deploy guide states that requirement.
+proxy. For a list header like `X-Forwarded-For`, the client can prepend forged
+entries, so the real address is taken `TRUSTED_PROXY_COUNT` entries from the
+end (what the nearest trusted proxy appended), not the first. The deploy guide
+states these requirements.
+
+**Per-IP keying.** Per-IP buckets and the socket cap key on a normalised
+address: IPv4 as is, IPv6 reduced to its /64, IPv4-mapped IPv6 unwrapped to
+IPv4. One host usually controls a whole IPv6 /64, so keying on the full address
+would be no limit at all.
+
+**Accepted tradeoff (login).** The per-account login bucket is checked before
+the password is verified, to cap online guessing against one account. The cost
+is that someone who knows an email can keep that bucket empty and briefly lock
+the owner out; the window is only the refill time and no credential leaks.
+Hardening it (an allowance for IPs that have signed in before) is future work.
 
 ### 11.2 Size and count limits
 
@@ -984,8 +1008,11 @@ taken from the header) in its span. Every socket gets a `conn_id` span field,
 so all log lines for one connection can be filtered together.
 
 **Metrics** are a Prometheus recorder rendered at `GET /metrics`. This is
-served on the app port, not a separate 9090 (one less listener), so the reverse
-proxy must keep `/metrics` internal — the deploy guide says so.
+served on the app port, not a separate 9090 (one less listener), so it is
+guarded by a bearer token (`METRICS_TOKEN`) and disabled entirely when none is
+set — it is never exposed by default, and a wrong or missing token gets a 404
+rather than confirming the endpoint. The reverse proxy should still keep
+`/metrics` internal as defense in depth — the deploy guide says so.
 
 - `ws_connections_open` (gauge)
 - `messages_sent_total`

@@ -15,9 +15,10 @@ use std::time::Duration;
 
 use axum::{
     Router,
-    extract::{DefaultBodyLimit, Request},
-    http::StatusCode,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
     middleware,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use tower_http::{
@@ -33,6 +34,29 @@ use crate::{http::error::AppError, state::AppState};
 /// JSON bodies are small; 64 KiB is generous and caps memory per request.
 const BODY_LIMIT: usize = 64 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// `GET /metrics`, guarded. Disabled (404) unless `METRICS_TOKEN` is set, and
+/// then it requires `Authorization: Bearer <token>`. A missing or wrong token
+/// is a 404, not a 401, so the endpoint's existence isn't revealed. 404 also
+/// means an operator who forgets the token simply has no metrics endpoint,
+/// rather than an open one (it fails closed).
+async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let Some(expected) = state.config.metrics_token.as_ref() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let presented = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
+    let ok = presented.is_some_and(|token| {
+        crate::auth::token::constant_time_eq(token.as_bytes(), expected.expose().as_bytes())
+    });
+    if ok {
+        crate::observe::render().await.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
 
 pub fn router(state: AppState) -> Router {
     // HSTS and `upgrade-insecure-requests` only when served over HTTPS.
@@ -81,9 +105,10 @@ pub fn router(state: AppState) -> Router {
         .route("/ws", get(crate::realtime::gateway::upgrade))
         .route("/healthz", get(health::healthz))
         .route("/readyz", get(health::readyz))
-        // Prometheus scrape. Served on the app port, so the reverse proxy must
-        // keep it internal (docs/design.md 13).
-        .route("/metrics", get(crate::observe::render))
+        // Prometheus scrape. On the app port, so it is guarded by a bearer
+        // token (`METRICS_TOKEN`) and disabled when none is set — it is never
+        // exposed by default (docs/design.md 13).
+        .route("/metrics", get(metrics))
         .nest("/api", api);
 
     if let Some(dir) = &state.config.static_dir {

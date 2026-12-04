@@ -23,6 +23,14 @@ pub struct Config {
     /// Header that carries the client IP when behind a trusted proxy
     /// (`CLIENT_IP_HEADER`). When unset, the TCP peer address is used.
     pub client_ip_header: Option<String>,
+    /// How many trusted proxies sit between this server and the client
+    /// (`TRUSTED_PROXY_COUNT`, default 1). Used to pick the real client IP out
+    /// of a forwarding header: the attacker can forge the leftmost entries, so
+    /// the real address is this many from the end (docs/design.md 11.1).
+    pub trusted_proxy_count: usize,
+    /// Bearer token required to scrape `GET /metrics` (`METRICS_TOKEN`). When
+    /// unset the endpoint is disabled, so metrics are never exposed by default.
+    pub metrics_token: Option<Secret>,
     pub log_format: LogFormat,
     /// Built web client to serve at `/` (`STATIC_DIR`). Unset in development,
     /// where Vite serves the client.
@@ -154,6 +162,8 @@ impl Config {
             }
             valid
         });
+        let trusted_proxy_count = p.parse_in_range("TRUSTED_PROXY_COUNT", 1usize, 1..=16);
+        let metrics_token = p.optional("METRICS_TOKEN").map(Secret);
         let log_format = match p.optional("LOG_FORMAT").as_deref() {
             None | Some("json") => LogFormat::Json,
             Some("pretty") => LogFormat::Pretty,
@@ -260,6 +270,8 @@ impl Config {
             room_create_user: p.bucket("RATE_ROOM_CREATE_USER", Bucket::per_period(10.0, 86400.0)),
             join_user: p.bucket("RATE_JOIN_USER", Bucket::per_period(30.0, 3600.0)),
             join_guest: p.bucket("RATE_JOIN_GUEST", Bucket::per_period(10.0, 3600.0)),
+            search_user: p.bucket("RATE_SEARCH_USER", Bucket::per_period(30.0, 60.0)),
+            read_user: p.bucket("RATE_READ_USER", Bucket::per_period(120.0, 60.0)),
         };
 
         if !p.problems.is_empty() {
@@ -275,6 +287,8 @@ impl Config {
             public_url: public_url.expect("checked above"),
             allowed_origins,
             client_ip_header,
+            trusted_proxy_count,
+            metrics_token,
             log_format,
             static_dir,
             database_url: database_url.expect("checked above"),
@@ -446,6 +460,8 @@ mod tests {
         assert_eq!(config.database_max_connections, 10);
         assert_eq!(config.scylla_keyspace, "chat");
         assert_eq!(config.scylla_replication_factor, 1);
+        assert_eq!(config.trusted_proxy_count, 1);
+        assert!(config.metrics_token.is_none());
         assert!(config.github.is_none());
         assert_eq!(config.session_ttl, Duration::from_secs(30 * 24 * 3600));
         assert_eq!(config.guest_ttl, Duration::from_secs(24 * 3600));

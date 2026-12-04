@@ -29,7 +29,9 @@ fn user_key(user_id: Uuid) -> String {
 }
 
 fn ip_key(ip: IpAddr) -> String {
-    format!("conns:ip:{ip}")
+    // Normalised so one host can't evade the cap by spreading sockets across a
+    // whole IPv6 /64 (docs/design.md 11.2).
+    format!("conns:ip:{}", crate::http::client_ip::rate_limit_key(ip))
 }
 
 /// KEYS: conns:u:<user>, conns:ip:<ip>.

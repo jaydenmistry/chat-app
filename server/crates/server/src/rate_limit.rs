@@ -65,6 +65,11 @@ pub struct RateLimits {
     pub room_create_user: Bucket,
     pub join_user: Bucket,
     pub join_guest: Bucket,
+    /// Full-text search, per user (`RATE_SEARCH_USER`).
+    pub search_user: Bucket,
+    /// Expensive authenticated reads — history, sync and receipts — per user
+    /// (`RATE_READ_USER`).
+    pub read_user: Bucket,
 }
 
 /// Consumes one token from each of several buckets, atomically, iff every

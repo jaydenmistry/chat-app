@@ -254,7 +254,10 @@ pub async fn send(
             .key(format!("idem:{}:{idempotency_key}", sender.user_id))
             .key(search::STREAM)
             .key(format!("rl:s:u:{}", sender.user_id))
-            .key(format!("rl:s:ip:{}", sender.ip))
+            .key(format!(
+                "rl:s:ip:{}",
+                crate::http::client_ip::rate_limit_key(sender.ip)
+            ))
             .key(format!("rl:s:r:{room_id}"))
             .arg(claim_value(candidate, room_id, &fingerprint))
             .arg(IDEMPOTENCY_TTL_SECS)

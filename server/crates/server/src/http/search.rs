@@ -19,6 +19,7 @@ use crate::{
         error::AppError,
         messages::{store_error, with_reactions},
     },
+    rate_limit,
     search::by_room,
     state::AppState,
 };
@@ -42,6 +43,18 @@ pub async fn search(
     session: CurrentSession,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<SearchResults>, AppError> {
+    // Search sorts every index match, so it is the most expensive read; limit
+    // it per user (docs/design.md 11.1).
+    rate_limit::enforce(
+        &mut state.redis.clone(),
+        "search",
+        "you're searching too fast; slow down",
+        &[(
+            format!("rl:search:u:{}", session.user_id),
+            state.config.rate_limits.search_user,
+        )],
+    )
+    .await?;
     let q = query.q.trim();
     if q.is_empty() {
         return Err(AppError::invalid("q", "enter something to search for"));

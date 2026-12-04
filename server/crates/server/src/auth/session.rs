@@ -24,14 +24,22 @@ use crate::{
 const REFRESH_INTERVAL_SECS: i64 = 3600;
 const USER_AGENT_MAX: usize = 256;
 
+/// A session just created by [`start`]: the `Set-Cookie` value to return, and
+/// a handle to the session itself so the caller can end it again (the ban
+/// re-check in `http::auth` does this).
+pub struct Started {
+    pub cookie: HeaderValue,
+    pub session: CurrentSession,
+}
+
 /// Signs `user` in: records the session in Postgres, stores the live copy in
-/// Redis, and returns the `Set-Cookie` value.
+/// Redis, and returns the `Set-Cookie` value with a handle to the session.
 pub async fn start(
     state: &AppState,
     user: &User,
     user_agent: Option<&str>,
     ip: IpAddr,
-) -> Result<HeaderValue, AppError> {
+) -> Result<Started, AppError> {
     let now = OffsetDateTime::now_utc();
     // A guest session ends exactly when the guest account expires.
     let (expires_at, sliding) = match user.expires_at {
@@ -71,7 +79,14 @@ pub async fn start(
     }
 
     let max_age = Duration::try_from(expires_at - now).unwrap_or_default();
-    Ok(state.cookies.set(Cookie::Session, &token, max_age))
+    Ok(Started {
+        cookie: state.cookies.set(Cookie::Session, &token, max_age),
+        session: CurrentSession {
+            session_id,
+            user_id: user.id,
+            token_hash: hash,
+        },
+    })
 }
 
 /// Ends a session in both stores. Deletes the Redis key first: that is what

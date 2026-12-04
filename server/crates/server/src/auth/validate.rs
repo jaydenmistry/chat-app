@@ -72,17 +72,36 @@ pub fn is_valid_handle(handle: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Trimmed, 1 to 64 characters, no control characters.
+/// Trimmed, 1 to 64 characters, no control or invisible formatting characters.
 pub fn display_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     let len = name.chars().count();
-    if len == 0 || len > DISPLAY_NAME_MAX || name.chars().any(char::is_control) {
+    if len == 0
+        || len > DISPLAY_NAME_MAX
+        || name.chars().any(char::is_control)
+        || name.chars().any(is_spoofing)
+    {
         return Err(AppError::invalid(
             "display_name",
             format!("use 1 to {DISPLAY_NAME_MAX} characters"),
         ));
     }
     Ok(name.to_string())
+}
+
+/// Zero-width and bidirectional formatting characters. They are invisible but
+/// reorder or hide surrounding text (U+202E reverses what follows), so a name
+/// could be made to read as another. `char::is_control` does not catch these:
+/// they are in the `Cf` (format) category, not `Cc` (control).
+fn is_spoofing(c: char) -> bool {
+    matches!(c,
+        '\u{200B}'..='\u{200F}'   // zero-width space/joiners, LRM, RLM
+        | '\u{202A}'..='\u{202E}' // bidi embeddings and overrides
+        | '\u{2060}'..='\u{2064}' // word joiner, invisible math operators
+        | '\u{2066}'..='\u{2069}' // bidi isolates
+        | '\u{061C}'              // Arabic letter mark
+        | '\u{FEFF}'              // zero-width no-break space / BOM
+    )
 }
 
 #[cfg(test)]
@@ -139,6 +158,19 @@ mod tests {
         assert_eq!(display_name("  Ada Lovelace ").unwrap(), "Ada Lovelace");
         assert!(display_name(&"é".repeat(64)).is_ok());
         for bad in ["", "   ", "tab\there", &"x".repeat(65)] {
+            assert_eq!(field(display_name(bad)), "display_name", "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn display_names_reject_invisible_formatting() {
+        for bad in [
+            "ada\u{202E}bob", // right-to-left override
+            "ada\u{200B}bob", // zero-width space
+            "ada\u{2066}bob", // left-to-right isolate
+            "ada\u{200E}bob", // left-to-right mark
+            "\u{FEFF}ada",    // byte-order mark
+        ] {
             assert_eq!(field(display_name(bad)), "display_name", "{bad:?}");
         }
     }

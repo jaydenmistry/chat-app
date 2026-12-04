@@ -60,6 +60,45 @@ pub const OUTBOUND_CAPACITY: usize = 256;
 const TYPING_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_REQ_ID: usize = 64;
 const MAX_WATCHED: usize = 200;
+/// Rooms the per-connection typing/read-mark maps remember before they are
+/// cleared, so a client sending frames for random room IDs can't grow them
+/// without bound.
+const MAX_TRACKED_ROOMS: usize = 256;
+/// Inbound frames one connection may send: a burst of [`FRAME_BURST`], refilled
+/// at [`FRAME_REFILL_PER_SEC`]. Well above any legitimate rate (a send is
+/// limited to 10/s per user), so only a flooding client trips it; it is then
+/// closed and reconnects. Heartbeat pongs don't count.
+const FRAME_BURST: f64 = 60.0;
+const FRAME_REFILL_PER_SEC: f64 = 30.0;
+
+/// A token bucket over a connection's inbound frames, held in memory on the
+/// reader task (no Redis: it is per-socket, not shared).
+struct FrameBudget {
+    tokens: f64,
+    last: Instant,
+}
+
+impl FrameBudget {
+    fn new() -> Self {
+        Self {
+            tokens: FRAME_BURST,
+            last: Instant::now(),
+        }
+    }
+
+    /// Consumes one token. Returns false when the bucket is empty.
+    fn take(&mut self, now: Instant) -> bool {
+        let elapsed = now.saturating_duration_since(self.last).as_secs_f64();
+        self.tokens = (self.tokens + elapsed * FRAME_REFILL_PER_SEC).min(FRAME_BURST);
+        self.last = now;
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
 
 pub async fn upgrade(
     State(state): State<AppState>,
@@ -252,6 +291,7 @@ async fn read_loop(
         Instant::now() + left
     });
     let mut last_typing: HashMap<Uuid, Instant> = HashMap::new();
+    let mut budget = FrameBudget::new();
     let sender = Sender {
         user_id: ctx.user_id,
         ip: ctx.ip,
@@ -294,6 +334,11 @@ async fn read_loop(
                 continue;
             }
         };
+        // Every data frame costs a token. A client that floods past the burst
+        // is closed (it may reconnect); heartbeat pongs are free.
+        if !matches!(frame, ClientFrame::Pong) && !budget.take(Instant::now()) {
+            return Some((close::TOO_SLOW, "sending frames too fast"));
+        }
         match frame {
             ClientFrame::Pong => {}
             ClientFrame::MessageSend {
@@ -350,6 +395,10 @@ async fn read_loop(
                 room_id,
                 message_id,
             } => {
+                // Not throttled per room: a read mark is forward-only and
+                // correctness-sensitive (it drives unread counts and receipts),
+                // so dropping one would leave stale state. Flooding is bounded
+                // by the per-connection frame budget above instead.
                 mutate::mark_read(state, ctx.user_id, room_id, message_id).await;
             }
             ClientFrame::Typing { room_id } => {
@@ -360,8 +409,11 @@ async fn read_loop(
                 {
                     continue;
                 }
-                last_typing.insert(room_id, now);
-                typing(state, ctx.user_id, room_id).await;
+                // Record the room only once the membership check passes, so a
+                // non-member spamming random room IDs can't grow the map.
+                if typing(state, ctx.user_id, room_id).await {
+                    remember(&mut last_typing, room_id, now);
+                }
             }
             ClientFrame::PresenceSet { state: tab_state } => {
                 presence::set(state, ctx.user_id, ctx.conn_id, tab_state).await;
@@ -406,11 +458,12 @@ fn reply(outbound: &mpsc::Sender<Utf8Bytes>, frame: &ServerFrame) {
 }
 
 /// Typing indicators: checked like a send, then published to the room.
-/// Nothing is stored; a lost one only means a missing "is typing…".
-async fn typing(state: &AppState, user_id: Uuid, room_id: Uuid) {
+/// Nothing is stored; a lost one only means a missing "is typing…". Returns
+/// whether the sender is a member of the room.
+async fn typing(state: &AppState, user_id: Uuid, room_id: Uuid) -> bool {
     match storage::rooms::membership(&state.pg, room_id, user_id).await {
         Ok(Some(_)) => {}
-        _ => return,
+        _ => return false,
     }
     let frame = ServerFrame::Typing { room_id, user_id };
     events::publish_best_effort(
@@ -419,4 +472,14 @@ async fn typing(state: &AppState, user_id: Uuid, room_id: Uuid) {
         &Event::deliver(&frame),
     )
     .await;
+    true
+}
+
+/// Records the time of a per-room event, clearing the map first if it has
+/// grown to its cap so it can never grow without bound.
+fn remember(map: &mut HashMap<Uuid, Instant>, room_id: Uuid, now: Instant) {
+    if map.len() >= MAX_TRACKED_ROOMS {
+        map.clear();
+    }
+    map.insert(room_id, now);
 }

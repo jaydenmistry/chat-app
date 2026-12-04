@@ -133,7 +133,10 @@ fn metric_value(body: &str, name: &str) -> f64 {
 /// activity (docs/design.md 13). The recorder is process-wide, shared by every
 /// concurrent test, so this asserts lower bounds its own activity guarantees.
 pub async fn metrics_report_activity(infra: Arc<Infra>) {
-    let app = TestApp::spawn(&infra).await;
+    let app = TestApp::spawn_with(&infra, |c| {
+        c.metrics_token = Some(server::config::Secret::new("scrape-token"));
+    })
+    .await;
     let ada = crate::rooms::user(&app, "ada").await;
     let room = app.create_room(&ada, "Metrics", "public").await;
     let mut socket = crate::ws::connect(&app, &ada.cookie).await;
@@ -142,8 +145,22 @@ pub async fn metrics_report_activity(infra: Arc<Infra>) {
     // the time we scrape.
     socket.expect_message("counted").await;
 
+    // Without the bearer token, the endpoint hides itself (404, not 401).
+    for headers in [None, Some("Bearer wrong")] {
+        let mut req = app.get("/metrics");
+        if let Some(h) = headers {
+            req = req.header(reqwest::header::AUTHORIZATION, h);
+        }
+        assert_eq!(
+            req.send().await.unwrap().status(),
+            StatusCode::NOT_FOUND,
+            "metrics must be hidden without the right token ({headers:?})"
+        );
+    }
+
     let body = app
         .get("/metrics")
+        .header(reqwest::header::AUTHORIZATION, "Bearer scrape-token")
         .send()
         .await
         .unwrap()

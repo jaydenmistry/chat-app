@@ -6,8 +6,10 @@
 //! integration tests run many server instances against that one recorder,
 //! which is why installation is idempotent.
 //!
-//! `/metrics` is served on the app port, so the reverse proxy must not expose
-//! it publicly (the deploy guide says so).
+//! `/metrics` is served on the app port but guarded by a bearer token
+//! (`METRICS_TOKEN`) in `http::mod`, and disabled entirely when no token is
+//! set, so it is never exposed by default. The reverse proxy should still keep
+//! it internal as defense in depth (the deploy guide says so).
 
 use std::sync::OnceLock;
 

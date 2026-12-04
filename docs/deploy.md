@@ -94,18 +94,31 @@ to forget.
 
 ## 5. The client-IP trust model (read before changing ingress)
 
-The per-IP rate limits (sign-up, guest, login, sends) read the client IP from
-`CLIENT_IP_HEADER`. The server **trusts that header unconditionally** — which is
-safe **only** because port 8080 is not reachable except through the proxy.
+The per-IP rate limits (sign-up, guest, login, sends) and the per-IP socket cap
+read the client IP from `CLIENT_IP_HEADER`. The server trusts that header — which
+is safe **only** because port 8080 is not reachable except through the proxy.
 Nothing in the compose publishes a host port, so the only path in is Traefik,
-which overwrites the header with the true peer address.
+which sets the header to the true peer address.
 
 **Do not** publish 8080 to the host or the internet, and **do not** point the
 domain at the server without a proxy in between. Either would let a client send
-a forged `CF-Connecting-IP` and bypass every per-IP limit (docs/design.md §11.1).
+a forged header and bypass every per-IP limit (docs/design.md §11.1).
 
-If you run Cloudflare in front of Dokploy, keep the default
-`CF-Connecting-IP`. If Traefik is the edge, set `CLIENT_IP_HEADER=X-Forwarded-For`.
+Pick the header and the proxy count to match your ingress:
+
+- **Cloudflare in front of Dokploy** (the default): keep
+  `CLIENT_IP_HEADER=CF-Connecting-IP`. It is a single-value header Cloudflare
+  sets, so `TRUSTED_PROXY_COUNT` doesn't matter (leave it at 1).
+- **Traefik is the edge**: set `CLIENT_IP_HEADER=X-Forwarded-For` and keep
+  `TRUSTED_PROXY_COUNT=1`. `X-Forwarded-For` is a list the client can prepend
+  forged entries to, so the server reads the entry **one from the end** (the
+  one Traefik appended), not the first. With one trusted proxy that is the real
+  client; the forged prefix is ignored.
+- **Cloudflare *and* Traefik both parsing `X-Forwarded-For`**: set
+  `TRUSTED_PROXY_COUNT=2` so the server reads the second entry from the end.
+
+Getting the count wrong doesn't expose anything — it just reads the wrong hop —
+but it weakens the per-IP limits, so match it to the real chain.
 
 ---
 
@@ -130,11 +143,13 @@ You can confirm them after deploy with
 `curl -sI https://chat.jmistry.com | grep -i -E 'content-security|strict-transport|x-content|x-frame|referrer|permissions|cross-origin'`
 or a scan at https://securityheaders.com (target: A/A+).
 
-**`GET /metrics`** (Prometheus) is served on the app port, so without a rule it
-is reachable at `https://chat.jmistry.com/metrics`. Add a Traefik middleware (or
-a Cloudflare WAF rule) that **blocks `/metrics` from the public internet** and
-scrape it over the internal network instead (docs/design.md §13). A ready-made
-Traefik file-provider snippet is in §9.
+**`GET /metrics`** (Prometheus) is on the app port but **guarded by a bearer
+token**. Set `METRICS_TOKEN` to a long random value and scrape with
+`Authorization: Bearer <token>`. When `METRICS_TOKEN` is unset the endpoint is
+**disabled** (returns 404), so a forgotten config never exposes metrics — it
+fails closed, not open. A wrong or missing token is also a 404, so the endpoint
+doesn't advertise itself. Keep the Traefik block rule in §9 as well, as defense
+in depth, and scrape over the internal network (docs/design.md §13).
 
 ---
 
@@ -163,8 +178,10 @@ curl -sf https://chat.jmistry.com/readyz | jq       # all deps true, shutting_do
 # Security headers (expect CSP, HSTS, nosniff, DENY, ...):
 curl -sI https://chat.jmistry.com | grep -iE 'content-security|strict-transport|x-content|x-frame|referrer|permissions|cross-origin'
 
-# /metrics must NOT be reachable publicly (expect 403/404 after the §9 rule):
+# /metrics must NOT be reachable without the token (expect 404):
 curl -s -o /dev/null -w '%{http_code}\n' https://chat.jmistry.com/metrics
+# With the token, over the internal network, it renders (expect 200):
+# curl -sf -H "Authorization: Bearer $METRICS_TOKEN" http://server:8080/metrics | head
 
 # GitHub sign-in config is live:
 curl -s https://chat.jmistry.com/api/auth/config | jq
