@@ -36,8 +36,8 @@ deploy, and day-two operations.
 - **Nothing publishes a host port.** Every service is reachable only over the
   compose network; the sole ingress is Dokploy's Traefik. This is what makes the
   client-IP trust model safe (§5).
-- **Two stateless server replicas.** Any instance serves any request; a redeploy
-  rolls them one at a time with zero lost messages (§7).
+- **Two stateless server replicas.** Any instance serves any request. A
+  redeploy replaces both together, so the site is briefly down (§7).
 
 ---
 
@@ -86,6 +86,8 @@ Set secrets in Dokploy's env editor; never commit them.
 | `POSTGRES_PASSWORD` | **yes** | a long random secret. |
 | `ALLOWED_ORIGINS` | no | defaults to `PUBLIC_URL`. Comma-separated list only if the app is reached from more than one origin. |
 | `CLIENT_IP_HEADER` | no | defaults to `CF-Connecting-IP`. If you do **not** proxy through Cloudflare, set this to the header Traefik forwards the real client IP in (e.g. `X-Forwarded-For`). See §5 — getting this wrong breaks the per-IP rate limits. |
+| `TRUSTED_PROXY_COUNT` | no | defaults to `1`. Only matters when `CLIENT_IP_HEADER` is a list such as `X-Forwarded-For` (§5). |
+| `METRICS_TOKEN` | no | bearer token for `/metrics`. Unset, the endpoint is a 404 (§6). |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | no | from §2.3. Set **both or neither**. |
 | `SCYLLA_SMP` / `SCYLLA_MEMORY` | no | shards / memory for Scylla (default `2` / `4G`). Raise to fit the host. |
 | `SCYLLA_REPLICATION_FACTOR` | no | `1` for a single Scylla node. |
@@ -161,16 +163,17 @@ in depth, and scrape over the internal network (docs/design.md §13).
 
 ## 7. Deploys, auto-deploy, and the reconnect blip
 
-A push to `main` that passes CI triggers a rebuild and a rolling recreate of
-the `server` replicas (§3, step 5). On SIGTERM each instance **drains gracefully**:
+A push to `main` that passes CI triggers a rebuild and recreates the
+`server` replicas (§3, step 5). On SIGTERM each instance **drains gracefully**:
 
 1. `/readyz` starts returning 503, so Traefik stops routing new traffic to it.
 2. Every open socket is sent a `reconnect` frame with a short randomised delay.
-3. The sockets close; clients reconnect to the healthy replica and resync.
+3. The sockets close; clients retry until a new replica is up, then resync.
 
-So a deploy is a sub-second blip for connected users, not lost messages
-(docs/design.md §13). **Keep `replicas: 2`** (the default) so one instance is
-always up during the roll.
+Compose recreates both replicas at once, so the site is unreachable until the
+new ones are up: about 20 seconds on the 2026-12-22 deploy. Clients reconnect on
+their own and resync, so no messages are lost. Avoiding the gap needs Stack mode
+or two separate services (docs/design.md §14.3).
 
 ---
 

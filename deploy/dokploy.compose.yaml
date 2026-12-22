@@ -31,6 +31,9 @@ x-server: &server
     # The real client IP arrives in this header from Cloudflare/Traefik. Safe
     # only because 8080 is not reachable except through the proxy (deploy.md).
     CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-CF-Connecting-IP}
+    TRUSTED_PROXY_COUNT: ${TRUSTED_PROXY_COUNT:-1}
+    # Empty keeps /metrics disabled (404).
+    METRICS_TOKEN: ${METRICS_TOKEN:-}
     GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
     GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
   depends_on:
