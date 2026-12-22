@@ -884,7 +884,7 @@ config variable. Starting values:
 | Room creation | user: 10/day |
 | Join or DM creation | user: 30/hour (guests 10) |
 | Search | user: 30/min |
-| History, sync, receipts (shared) | user: 120/min |
+| History, sync, receipts, profiles (shared) | user: 120/min |
 | Inbound WebSocket frames | connection: 60 burst, 30/s (in memory) |
 
 Rejections increment `rate_limit_rejections_total{action}`. The last row is a

@@ -39,14 +39,14 @@ const MAX_SYNC_ROOMS: usize = 100;
 /// cursor is backed off the same way, for the same reason.
 pub const RESUME_OVERLAP_MS: u64 = 5_000;
 
-/// Limits history, sync and receipts together, per user: each can read a lot
-/// of Scylla, so an authenticated client shouldn't be able to run them in a
+/// Limits history, sync, receipts and profiles together, per user: each can
+/// read a lot in one request, so an authenticated client shouldn't be able to run them in a
 /// tight loop (docs/design.md 11.1).
-async fn limit_read(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
+pub async fn limit_read(state: &AppState, user_id: Uuid) -> Result<(), AppError> {
     rate_limit::enforce(
         &mut state.redis.clone(),
         "read",
-        "you're loading messages too fast; slow down",
+        "you're loading too fast; slow down",
         &[(
             format!("rl:read:u:{user_id}"),
             state.config.rate_limits.read_user,

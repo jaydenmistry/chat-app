@@ -35,7 +35,7 @@ use crate::{
     auth::{session::CurrentSession, token},
     http::{
         error::{ApiJson, AppError},
-        messages::floor,
+        messages::{floor, limit_read},
     },
     permissions::{self, Action, Denied},
     rate_limit,
@@ -492,9 +492,10 @@ pub struct ProfilesQuery {
 /// are public within the app, so any signed-in user may look them up.
 pub async fn profiles(
     State(state): State<AppState>,
-    _session: CurrentSession,
+    session: CurrentSession,
     Query(query): Query<ProfilesQuery>,
 ) -> Result<Json<Vec<UserProfile>>, AppError> {
+    limit_read(&state, session.user_id).await?;
     let ids: Vec<Uuid> = query
         .ids
         .split(',')

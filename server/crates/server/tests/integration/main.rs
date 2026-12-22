@@ -93,6 +93,7 @@ const TESTS: &[(&str, TestFn)] = tests![
     failures::instance_restart_loses_nothing,
     limits::signup_is_rate_limited_per_ip,
     limits::sends_are_rate_limited_per_user,
+    limits::expensive_reads_are_rate_limited_per_user,
     limits::room_membership_is_capped,
     limits::sockets_are_capped_per_user,
     limits::sockets_are_capped_per_ip,

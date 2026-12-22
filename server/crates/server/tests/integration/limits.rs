@@ -88,6 +88,44 @@ pub async fn sends_are_rate_limited_per_user(infra: Arc<Infra>) {
     app.stop().await;
 }
 
+/// The reads that can cost a lot are limited per user: history, sync, receipts
+/// and profiles share one bucket, search has its own. Each endpoint gets its
+/// own user, so a full bucket at the start proves that endpoint draws from it.
+pub async fn expensive_reads_are_rate_limited_per_user(infra: Arc<Infra>) {
+    let app = TestApp::spawn_with(&infra, |config| {
+        let one = server::rate_limit::Bucket::per_second(1.0, 0.001);
+        config.rate_limits.read_user = one;
+        config.rate_limits.search_user = one;
+    })
+    .await;
+
+    for name in ["history", "sync", "receipts", "profiles", "search"] {
+        let ada = user(&app, &format!("ada{name}")).await;
+        let room = app.create_room(&ada, "General", "public").await;
+        let request = || {
+            let req = match name {
+                "history" => app.get(&format!("/api/rooms/{}/messages", room.id)),
+                "sync" => app.post("/api/sync").json(&json!({ "rooms": [] })),
+                "receipts" => app.get(&format!("/api/rooms/{}/receipts?message_id=1", room.id)),
+                "profiles" => app.get(&format!("/api/users?ids={}", ada.me.id)),
+                _ => app.get("/api/search?q=hello"),
+            };
+            req.header("cookie", &ada.cookie).send()
+        };
+
+        let first = request().await.unwrap();
+        assert_eq!(first.status(), StatusCode::OK, "first {name}");
+        let second = request().await.unwrap();
+        assert_eq!(
+            second.status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "second {name}"
+        );
+    }
+
+    app.stop().await;
+}
+
 /// A user may belong to at most the room cap (docs/design.md 11.2): once at
 /// the cap, neither creating nor joining another room is allowed.
 pub async fn room_membership_is_capped(infra: Arc<Infra>) {
