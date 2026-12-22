@@ -4,7 +4,7 @@ The whole app ships as **one image** (`deploy/Dockerfile`): the Rust server plus
 the built web client, which the server serves from `STATIC_DIR`. Dokploy builds
 it, runs the stack in `deploy/dokploy.compose.yaml`, and puts its own Traefik in
 front for TLS and routing. The live deployment is **https://chat.jmistry.com**,
-redeployed automatically on every push to `main`.
+redeployed automatically on every push to `main` that passes CI.
 
 This guide is the end-to-end runbook: DNS, the GitHub OAuth app, the Dokploy
 Compose application, environment variables, the security model, verifying a
@@ -62,9 +62,15 @@ deploy, and day-two operations.
 4. Add a **Domain**: host `chat.jmistry.com`, service **`server`**, port
    **8080**, HTTPS on (Let's Encrypt), and **sticky sessions OFF** — any replica
    can serve any request and the design depends on it (docs/design.md §2).
-5. **Auto-deploy**: enable deploy-on-push for `main` (or point the Dokploy
-   webhook at the GitHub repo). Every merge to `main` rebuilds and rolls the
-   stack.
+5. **Deploy after CI**: turn **auto-deploy on** and set the **trigger type to
+   "On Tag"**. Then copy the application's deploy webhook URL into a GitHub
+   Actions secret named `DOKPLOY_WEBHOOK_URL`. The `deploy` job in
+   `.github/workflows/ci.yml` calls it once every other job has passed.
+   - "On Tag" makes Dokploy ignore plain pushes, which would deploy without
+     waiting for the tests. Pushing a git tag does still deploy directly.
+   - Auto-deploy has to stay on: when it is off, Dokploy refuses the webhook
+     too.
+   - The URL lets anyone who has it start a deploy, so treat it as a secret.
 6. Deploy. The `migrate` service runs the Postgres and Scylla migrations once
    and exits; the two `server` replicas start only after it succeeds.
 
@@ -155,8 +161,8 @@ in depth, and scrape over the internal network (docs/design.md §13).
 
 ## 7. Deploys, auto-deploy, and the reconnect blip
 
-A push to `main` triggers a rebuild and a rolling recreate of the `server`
-replicas. On SIGTERM each instance **drains gracefully**:
+A push to `main` that passes CI triggers a rebuild and a rolling recreate of
+the `server` replicas (§3, step 5). On SIGTERM each instance **drains gracefully**:
 
 1. `/readyz` starts returning 503, so Traefik stops routing new traffic to it.
 2. Every open socket is sent a `reconnect` frame with a short randomised delay.

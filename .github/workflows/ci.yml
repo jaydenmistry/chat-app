@@ -185,3 +185,42 @@ jobs:
             web/playwright-report
             web/test-results
             compose.log
+
+  deploy:
+    name: deploy (Dokploy, after every other job passes)
+    runs-on: ubuntu-24.04
+    needs: [rust, deny, web, e2e]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    steps:
+      - name: trigger the Dokploy webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::The DOKPLOY_WEBHOOK_URL secret is not set."
+            exit 1
+          fi
+          # Dokploy builds the head of main, not a given commit. If main has
+          # moved on, leave the deploy to the newer commit's own run.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::main is now at $head; not deploying $GITHUB_SHA."
+            exit 0
+          fi
+          # The webhook expects a GitHub push event and checks its branch.
+          jq -n --arg ref "$GITHUB_REF" --arg id "$GITHUB_SHA" --arg message "$MESSAGE" \
+            '{ref: $ref, head_commit: {id: $id, message: $message}, commits: []}' > payload.json
+          status=$(curl -sS --max-time 60 -o response.json -w '%{http_code}' \
+            -H 'Content-Type: application/json' -H 'X-GitHub-Event: push' \
+            --data @payload.json "$WEBHOOK_URL")
+          # Dokploy answers 301 or 400 with a reason when it declines, so only
+          # a 200 counts.
+          if [ "$status" != 200 ]; then
+            echo "::error::Dokploy answered $status: $(head -c 300 response.json)"
+            exit 1
+          fi
+          echo "Dokploy accepted the deploy of $GITHUB_SHA."

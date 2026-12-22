@@ -152,7 +152,7 @@ Roughly **17k lines of Rust** and **3.6k lines of TypeScript**, plus the design 
 
 **Frontend** — React 19 + TypeScript 6, built with Vite 8. No UI framework — the design system is hand-written CSS.
 
-**Infrastructure** — Docker, Docker Compose, Traefik, and a single deployable image that serves the SPA, the REST API and the WebSocket endpoint from one origin. Auto-deployed to [chat.jmistry.com](https://chat.jmistry.com) via Dokploy.
+**Infrastructure** — Docker, Docker Compose, Traefik, and a single deployable image that serves the SPA, the REST API and the WebSocket endpoint from one origin. Deployed to [chat.jmistry.com](https://chat.jmistry.com) via Dokploy once CI passes.
 
 ---
 

@@ -1269,6 +1269,8 @@ errors break, and the breaking point is reported too.
   `git diff --exit-code web/src/protocol/generated`.
 - **web:** lint, `tsc --noEmit`, Vitest.
 - **e2e:** build images, compose up, Playwright.
+- **deploy:** on `main` only, once every other job has passed: calls Dokploy's
+  deploy webhook (docs/deploy.md §3).
 
 Caching: `Swatinem/rust-cache` for cargo, the pnpm store cache,
 `actions/cache` for Playwright browsers, and the GitHub Actions cache backend
