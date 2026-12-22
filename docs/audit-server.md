@@ -5,6 +5,24 @@ Read-only review; no code was changed. Line numbers refer to that commit.
 
 Summary: no critical findings. Two high, three medium, four low.
 
+## Status
+
+All nine findings are resolved: eight fixed, one (6) accepted and documented.
+The findings below are kept as written, so they describe the code before the
+fixes.
+
+| # | Resolution |
+|---|---|
+| 1 | Fixed. Per-IP keys use the IPv6 /64, and IPv4-mapped addresses are unwrapped (`http/client_ip.rs`). |
+| 2 | Fixed. The client is read from the end of the list, by `TRUSTED_PROXY_COUNT`. |
+| 3 | Fixed. `/metrics` needs a bearer token and is a 404 when `METRICS_TOKEN` is unset. |
+| 4 | Fixed. Each connection has a budget for all inbound frames, and the typing map is capped. `read.mark` has no throttle of its own: dropping a mark broke receipts, so only the frame budget bounds it. |
+| 5 | Fixed. Search has a per-user limit; history, sync, receipts and profiles share another. The limits are looser than suggested: 30/min and 120/min. |
+| 6 | Accepted. A lockout lasts only as long as the bucket takes to refill (docs/design.md 11.1). |
+| 7 | Fixed. The logged reason is cut to 200 characters. |
+| 8 | Fixed. The ban is checked again after the session is created, and the session is ended if it applies. |
+| 9 | Fixed. Display names reject invisible and direction-control characters. |
+
 ## High
 
 ### 1. Per-IP limits are per IPv6 address

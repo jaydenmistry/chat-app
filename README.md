@@ -71,7 +71,7 @@ One binary, three subcommands: `serve` (API + WebSocket gateway + search indexer
 
 ## Security
 
-Security was treated as a first-class requirement, audited, and verified against the live site.
+Security was treated as a first-class requirement, audited, and verified against the live site. The server audit and how each finding was resolved are in [`docs/audit-server.md`](docs/audit-server.md).
 
 - **Sessions** — 32-byte random tokens in `__Host-`-prefixed, `HttpOnly`, `Secure`, `SameSite=Lax` cookies. Only the **SHA-256 of the token** is ever stored, so a leaked Redis dump or database backup contains no usable credentials. A fresh token is issued on every sign-in (no session fixation).
 - **Passwords** — Argon2id at OWASP parameters, hashed on a blocking pool behind a semaphore so a login flood can't exhaust memory. Unknown-email logins verify against a dummy hash to keep timing constant.
@@ -137,7 +137,7 @@ server/                 Rust workspace (edition 2024)
 web/                    React 19 + TypeScript SPA (Vite)
   e2e/                  Playwright specs
 deploy/                 Dockerfile and deploy config
-docs/                   design.md, protocol.md, deploy.md, testing.md
+docs/                   design.md, protocol.md, deploy.md, testing.md, audit-server.md
 compose.yaml            full local/CI stack
 .github/workflows/      CI (SHA-pinned actions)
 ```
