@@ -113,7 +113,7 @@ export type Action =
   | { type: "roomJoined"; room: RoomInfo; select?: boolean }
   | { type: "roomLeft"; roomId: string; notice?: string }
   | { type: "select"; roomId: string }
-  | { type: "history"; roomId: string; page: HistoryPage; replace: boolean }
+  | { type: "history"; roomId: string; page: HistoryPage; replace: boolean; unseen?: boolean }
   | { type: "messages"; roomId: string; messages: Message[] }
   /** A live `message.created`. `viewing`: the room is open in a visible tab. */
   | { type: "created"; message: Message; viewing: boolean }
@@ -323,9 +323,10 @@ export function reducer(state: ChatState, action: Action): ChatState {
       // Loading history for a room we aren't viewing (e.g. right after joining)
       // can surface messages live delivery missed in the subscription gap.
       // Reconcile its unread from what we fetched; the active room is read as
-      // it's viewed, so leave it to `markRead`.
+      // it's viewed, so leave it to `markRead` (unless a phone is showing the
+      // room list instead: `unseen`).
       const info = settled.rooms.find((r) => r.id === action.roomId);
-      if (action.roomId === settled.activeRoomId || !info) return settled;
+      if ((action.roomId === settled.activeRoomId && !action.unseen) || !info) return settled;
       const count = countUnread(settled, action.roomId, info.last_read_id);
       return updateRoom(settled, action.roomId, (r) => ({
         ...r,

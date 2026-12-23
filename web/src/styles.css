@@ -331,8 +331,9 @@ button.icon-button.danger:hover {
 }
 @media (hover: none) {
   button.icon-button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+    font-size: 1.1rem;
   }
 }
 
@@ -729,6 +730,10 @@ fieldset.field label {
   gap: var(--s2);
   min-width: 0;
 }
+/* Focused by script when a phone opens the room; not a control. */
+.room-head h1:focus-visible {
+  box-shadow: none;
+}
 .room-head h1 .presence {
   width: 10px;
   height: 10px;
@@ -844,10 +849,47 @@ fieldset.field label {
   opacity: 1;
   transform: none;
 }
+/* Touch: tapping a message opens a row for its actions below the bubble. Until
+   then they are clipped, so they can't be tapped by accident, but stay
+   reachable for screen readers. */
 @media (hover: none) {
   .message-actions {
-    opacity: 1;
-    transform: none;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    margin: 0;
+  }
+  .message.mine .message-actions {
+    left: auto;
+    right: 0;
+  }
+  .message:not(.selected) .message-actions:not(:focus-within) {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .message.selected {
+    padding-bottom: 54px;
+  }
+  .message .content {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button.emoji {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: 1.4rem;
+  }
+  button.reaction {
+    min-height: 36px;
+    padding: 4px 12px;
+  }
+  .members li .link,
+  .notice .link,
+  .pending-actions .link,
+  button.older {
+    min-height: 44px;
+    padding: 0 var(--s2);
   }
 }
 
@@ -1225,19 +1267,106 @@ button.result .content {
 
 /* --- Responsive ----------------------------------------------------------- */
 
+/* Under 16px, iOS zooms the page when a text box gets focus. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  .field input {
+    font-size: max(16px, 1rem);
+  }
+}
+
+@keyframes push {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+/* Phones: the room list and the room are two screens (usePane.ts; keep the
+   breakpoint in step). */
 @media (max-width: 720px) {
   .chat {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .chat.at-list .room,
+  .chat.at-room .sidebar {
+    display: none;
+  }
+
   .sidebar {
-    max-height: 42dvh;
+    padding: var(--s3) max(var(--s4), env(safe-area-inset-right)) 0 max(var(--s4), env(safe-area-inset-left));
+    padding-top: max(var(--s3), env(safe-area-inset-top));
     border-right: 0;
-    border-bottom: 1px solid var(--separator);
+    background: var(--surface);
   }
-  .room {
-    height: auto;
-    min-height: 0;
+  .sidebar-head {
+    padding: var(--s1) 0;
+  }
+  .sidebar-head strong {
+    font-size: 1.6rem;
+  }
+  .sidebar-title {
+    font-size: 0.85rem;
+  }
+  .sidebar-actions {
+    padding: 0;
+  }
+  .sidebar-actions button.small {
+    min-height: 44px;
+    font-size: 0.95rem;
+    border-radius: var(--r-md);
+  }
+  .sidebar .notice {
+    border: 0;
+    border-radius: var(--r-md);
+    padding: var(--s2) var(--s4);
+  }
+  .room-list {
+    gap: 2px;
+  }
+  .room-button {
+    min-height: 48px;
+    font-size: 1.05rem;
+    border-radius: var(--r-md);
+  }
+  .list-hint {
+    padding: var(--s1) var(--s2);
+    font-size: 0.95rem;
+  }
+  .unread {
+    min-width: 24px;
+    height: 24px;
+    font-size: 0.8rem;
+  }
+  /* Always in reach, however long the list. */
+  .sidebar-foot {
+    position: sticky;
+    bottom: 0;
+    padding: var(--s1) var(--s2) max(var(--s1), env(safe-area-inset-bottom));
+    background: var(--surface);
+  }
+  .sidebar-foot .link {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .room-view,
+  .search-panel {
+    animation: push var(--dur-3) var(--ease);
+  }
+  .room-head {
+    gap: var(--s2);
+    padding-top: max(var(--s2), env(safe-area-inset-top));
+    padding-bottom: var(--s2);
+  }
+  .room-head h1 {
+    flex: 1;
+  }
+  button.back-to-list {
+    flex: none;
+    margin-left: calc(-1 * var(--s3));
+    color: var(--accent);
   }
   .room-head,
   .composer,
@@ -1249,11 +1378,43 @@ button.result .content {
   .message {
     max-width: 86%;
   }
-  /* The members panel would cover the conversation; it opens elsewhere. */
-  .members,
-  button.members-toggle {
-    display: none;
+  .composer textarea {
+    /* One line, growing with the text, where the browser supports it. */
+    field-sizing: content;
+    min-height: 44px;
+    padding-top: 11px;
+    padding-bottom: 11px;
+    line-height: 20px;
   }
+
+  .composer textarea::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The members list covers the conversation; the same button closes it. */
+  .room-body {
+    position: relative;
+  }
+  .members {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    z-index: 1;
+    border-left: 0;
+    background: var(--bg);
+    animation: fade var(--dur-2) var(--ease);
+  }
+  .members li {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+  .members-toggle[aria-expanded="true"] {
+    background: var(--accent-tint);
+    color: var(--accent);
+  }
+
   /* Room actions shrink to their icons, so the room name keeps its space. The
      labels stay in the accessibility tree. */
   .room-actions .action-label {
@@ -1264,19 +1425,41 @@ button.result .content {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .room-actions button.small {
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    font-size: 1rem;
-  }
+
   /* Comfortable touch targets. */
   button.small,
   .button.small {
-    padding: 8px 14px;
+    min-height: 44px;
+    padding: 8px 16px;
   }
-  .room-button {
-    min-height: 40px;
+  .room-actions button.small {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 1rem;
+    border-radius: var(--r-pill);
+  }
+  button.back,
+  .card button:not(.link):not(.small) {
+    min-height: 44px;
+  }
+  .switch .link {
+    padding: 10px 4px;
+  }
+  fieldset.field label {
+    min-height: 44px;
+    margin-top: 0;
+    font-size: 1rem;
+  }
+
+  .centered {
+    padding: var(--s4);
+  }
+  .card {
+    padding: var(--s6) var(--s5);
+  }
+  .account .centered {
+    min-height: 0;
   }
 }
 

@@ -24,6 +24,7 @@ export function RoomView({
   members,
   actions,
   locked = false,
+  onBack,
 }: {
   me: Me;
   room: RoomInfo;
@@ -32,9 +33,18 @@ export function RoomView({
   actions: Actions;
   /** True while a modal dialog is open: the composer can't be typed into. */
   locked?: boolean;
+  /** Set on phones, where the room replaces the room list. */
+  onBack?: (() => void) | undefined;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const onPhone = onBack !== undefined;
+  // The button that opened the room is gone; move focus into the new screen.
+  useEffect(() => {
+    if (onPhone) heading.current?.focus({ preventScroll: true });
+  }, [onPhone]);
   const [showMembers, setShowMembers] = useState(false);
   const [invite, setInvite] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { items, pending } = visibleMessages(state, room.id);
   const loaded = state.messages[room.id]?.loaded ?? false;
@@ -56,15 +66,20 @@ export function RoomView({
   return (
     <div className="room-view">
       <header className="room-head">
-        <h1>
+        {onBack && (
+          <button type="button" className="icon-button back-to-list" aria-label="Back to rooms" onClick={onBack}>
+            <Icon name="back" className="icon-md" />
+          </button>
+        )}
+        <h1 ref={heading} tabIndex={-1}>
           {room.kind === "dm" && <PresenceDot status={room.dm_peer ? state.presence[room.dm_peer.id] : undefined} />}
           <span className="room-name">{roomLabel(room)}</span>
         </h1>
         <div className="room-actions">
           {room.kind !== "dm" && (
-            <button type="button" className="secondary small members-toggle" onClick={() => setShowMembers(!showMembers)}>
+            <button type="button" className="secondary small members-toggle" aria-expanded={showMembers} onClick={() => setShowMembers(!showMembers)}>
               <Icon name="members" />
-              Members ({members.length})
+              <span className="action-label">Members ({members.length})</span>
             </button>
           )}
           {isOwner && room.kind === "private" && !me.is_guest && (
@@ -74,6 +89,7 @@ export function RoomView({
               onClick={() =>
                 void run(async () => {
                   const created = await api.createInvite(room.id);
+                  setCopied(false);
                   setInvite(`${window.location.origin}/invite/${created.code}`);
                 })
               }
@@ -116,9 +132,23 @@ export function RoomView({
         </div>
       </header>
       {invite && (
-        <p className="notice">
-          Invite link (valid 7 days): <code>{invite}</code>
-        </p>
+        <div className="notice invite">
+          <span>
+            Invite link (valid 7 days): <code>{invite}</code>
+          </span>
+          <button
+            type="button"
+            className="link"
+            onClick={() =>
+              void run(async () => {
+                await navigator.clipboard.writeText(invite);
+                setCopied(true);
+              })
+            }
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       )}
       {error && (
         <p className="error" role="alert">
@@ -252,6 +282,8 @@ function MessageList({
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // Touch screens have no hover: tapping a message shows its actions.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const newestId = items.at(-1)?.id ?? null;
 
   // Follow new messages only if the reader is already at the bottom.
@@ -259,6 +291,16 @@ function MessageList({
     const el = scroller.current;
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [items.length, pending.length]);
+  // And stay there when the list shrinks, as when a phone's keyboard opens.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     stickToBottom.current = true;
@@ -327,6 +369,8 @@ function MessageList({
           name={name}
           seen={seen?.messageId === m.id ? seen : null}
           actions={actions}
+          selected={selectedId === m.id}
+          onSelect={(on) => setSelectedId(on ? m.id : null)}
         />
       ))}
       {pending.map((p) => (
@@ -365,13 +409,18 @@ function MessageItem({
   name,
   seen,
   actions,
+  selected,
+  onSelect,
 }: {
   message: Message;
   mine: boolean;
   name: (id: string) => string;
   seen: SeenInfo | null;
   actions: Actions;
+  selected: boolean;
+  onSelect: (on: boolean) => void;
 }) {
+  const article = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.content);
   const [picking, setPicking] = useState(false);
@@ -409,14 +458,25 @@ function MessageItem({
     }
   };
 
+  // Keep the revealed actions and picker of a message near the bottom in view.
+  useEffect(() => {
+    if (selected) article.current?.scrollIntoView({ block: "nearest" });
+  }, [selected, picking]);
+
   const toggle = (emoji: string, active: boolean) => {
     setPicking(false);
+    onSelect(false);
     void run(() => actions.react(m.room_id, m.id, emoji, active));
   };
 
   return (
     // Hovering your latest message refreshes who has seen it.
-    <article className={`message${mine ? " mine" : ""}`} data-message-id={m.id} onMouseEnter={seen?.refresh}>
+    <article
+      ref={article}
+      className={`message${mine ? " mine" : ""}${selected ? " selected" : ""}`}
+      data-message-id={m.id}
+      onMouseEnter={seen?.refresh}
+    >
       <header>
         <strong>{name(m.author_id)}</strong>{" "}
         <time dateTime={m.created_at} className="hint">
@@ -445,6 +505,7 @@ function MessageItem({
                   onClick={() => {
                     setDraft(m.content);
                     setEditing(true);
+                    onSelect(false);
                   }}
                 >
                   <Icon name="edit" />
@@ -490,7 +551,15 @@ function MessageItem({
       ) : (
         // Plain text only: React escapes it, and bidi isolation keeps
         // direction-override characters from reordering the page.
-        <p className="content">{m.content}</p>
+        <p
+          className="content"
+          onClick={() => {
+            onSelect(!selected);
+            if (selected) setPicking(false);
+          }}
+        >
+          {m.content}
+        </p>
       )}
       {picking && (
         <div className="picker" role="group" aria-label="Reactions">
@@ -568,6 +637,7 @@ function Composer({ roomId, actions, label, locked }: { roomId: string; actions:
         placeholder={label}
         value={text}
         rows={2}
+        enterKeyHint="send"
         disabled={locked}
         onChange={(e) => {
           setText(e.target.value);
@@ -582,6 +652,8 @@ function Composer({ roomId, actions, label, locked }: { roomId: string; actions:
           className="send"
           aria-label="Send"
           title="Send"
+          // Keep the focus, and so a phone's keyboard, on the text box.
+          onMouseDown={(e) => e.preventDefault()}
           disabled={locked || text.trim() === "" || tooLong}
         >
           <Icon name="send" />

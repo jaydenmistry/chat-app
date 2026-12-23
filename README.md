@@ -92,9 +92,9 @@ content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'
 
 Correctness is proven by a layered test suite, not by hand.
 
-- **166 Rust tests** — 94 pure-logic unit tests plus 72 integration tests that run against **real PostgreSQL, Redis and ScyllaDB** spun up on demand with `testcontainers` (no mocks for the parts that matter).
-- **60 front-end unit tests** (Vitest + Testing Library) over the state reducers and protocol handling.
-- **11 end-to-end specs** (Playwright) exercising the whole stack through the browser, run across **Chromium, Firefox and WebKit**.
+- **167 Rust tests** — 94 pure-logic unit tests plus 73 integration tests that run against **real PostgreSQL, Redis and ScyllaDB** spun up on demand with `testcontainers` (no mocks for the parts that matter).
+- **61 front-end unit tests** (Vitest + Testing Library) over the state reducers and protocol handling.
+- **13 end-to-end specs** (Playwright) exercising the whole stack through the browser, run across **Chromium, Firefox and WebKit**.
 - **Failure tests and planted-bug checks** — deliberate faults confirm a specific test actually catches them.
 - **The protocol types are generated from Rust**, and CI fails if the committed TypeScript is stale — the client and server can't drift.
 

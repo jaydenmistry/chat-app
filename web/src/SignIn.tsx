@@ -153,6 +153,8 @@ function Field({
         name={name}
         type={type}
         autoComplete={autoComplete}
+        autoCapitalize={name === "display_name" ? "words" : "none"}
+        spellCheck={false}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
       />

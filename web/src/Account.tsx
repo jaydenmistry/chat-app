@@ -100,19 +100,20 @@ export function describeAgent(userAgent: string | null): string {
     ? "Firefox"
     : /Edg\//.test(userAgent)
       ? "Edge"
-      : /Chrome\//.test(userAgent)
+      : /(Chrome|CriOS)\//.test(userAgent)
         ? "Chrome"
         : /Safari\//.test(userAgent)
           ? "Safari"
           : "Browser";
+  // iPhones say "like Mac OS X", so they come before macOS.
   const os = /Windows/.test(userAgent)
     ? "Windows"
-    : /Mac OS X/.test(userAgent)
-      ? "macOS"
-      : /Android/.test(userAgent)
-        ? "Android"
-        : /iPhone|iPad/.test(userAgent)
-          ? "iOS"
+    : /iPhone|iPad/.test(userAgent)
+      ? "iOS"
+      : /Mac OS X/.test(userAgent)
+        ? "macOS"
+        : /Android/.test(userAgent)
+          ? "Android"
           : /Linux/.test(userAgent)
             ? "Linux"
             : "unknown OS";

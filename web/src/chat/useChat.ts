@@ -1,6 +1,6 @@
 // Connects the realtime client, the REST API and the reducer.
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { api } from "../api";
 import type { Member } from "../protocol/generated/Member";
 import type { Me } from "../protocol/generated/Me";
@@ -28,7 +28,17 @@ function offline(): Promise<CallResult> {
   return Promise.resolve({ ok: false, code: "offline", message: "not connected" });
 }
 
-export function useChat(me: Me, onSessionEnded: () => void) {
+/**
+ * `roomShown` is false while the active room is not on screen (a phone showing
+ * the room list), so its new messages count as unread. `onInvited` runs when
+ * an invite link has joined a room.
+ */
+export function useChat(
+  me: Me,
+  onSessionEnded: () => void,
+  roomShown: RefObject<boolean>,
+  onInvited: (roomId: string) => void,
+) {
   const [state, dispatch] = useReducer(reducer, me.id, initialState);
   const [membersByRoom, setMembersByRoom] = useState<Record<string, Member[]>>({});
   const membersRef = useRef(membersByRoom);
@@ -109,7 +119,9 @@ export function useChat(me: Me, onSessionEnded: () => void) {
       switch (frame.type) {
         case "message.created": {
           const viewing =
-            frame.message.room_id === stateRef.current.activeRoomId && document.visibilityState === "visible";
+            roomShown.current &&
+            frame.message.room_id === stateRef.current.activeRoomId &&
+            document.visibilityState === "visible";
           dispatch({ type: "created", message: frame.message, viewing });
           ensureProfiles([frame.message]);
           refreshIfStranger(frame.message.room_id, frame.message.author_id);
@@ -203,7 +215,7 @@ export function useChat(me: Me, onSessionEnded: () => void) {
           // missed — and its unread count — shows without opening the room.
           const joinedId = frame.room.id;
           void api.history(joinedId).then(
-            (page) => dispatch({ type: "history", roomId: joinedId, page, replace: false }),
+            (page) => dispatch({ type: "history", roomId: joinedId, page, replace: false, unseen: !roomShown.current }),
             () => {},
           );
           break;
@@ -227,7 +239,7 @@ export function useChat(me: Me, onSessionEnded: () => void) {
           break;
       }
     },
-    [ensureProfiles, ensureUsers, refreshIfStranger, resync, loadRooms, me.id],
+    [ensureProfiles, ensureUsers, refreshIfStranger, resync, loadRooms, me.id, roomShown],
   );
 
   // The socket, for the life of the signed-in view.
@@ -261,10 +273,13 @@ export function useChat(me: Me, onSessionEnded: () => void) {
     if (!code) return;
     window.history.replaceState(null, "", "/");
     api.acceptInvite(code).then(
-      (room) => dispatch({ type: "roomJoined", room, select: true }),
+      (room) => {
+        dispatch({ type: "roomJoined", room, select: true });
+        onInvited(room.id);
+      },
       () => dispatch({ type: "notice", notice: "That invite link is invalid or has expired." }),
     );
-  }, []);
+  }, [onInvited]);
 
   // The latest page of the room being viewed, the first time it's opened.
   const active = state.activeRoomId;

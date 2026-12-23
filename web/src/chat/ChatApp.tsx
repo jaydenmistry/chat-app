@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Account } from "../Account";
 import { ApiRequestError, api } from "../api";
 import { Icon, Logo } from "../icons";
@@ -10,22 +10,47 @@ import { RoomView } from "./RoomView";
 import { type ChatState, unreadLabel } from "./state";
 import { PresenceDot, roomLabel } from "./ui";
 import { useChat } from "./useChat";
+import { usePane, usePhone } from "./usePane";
 
 type Dialog = "none" | "newRoom" | "browse" | "newDm";
 
 export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
-  const { state, members, actions } = useChat(me, onSignedOut);
+  const phone = usePhone();
+  const { pane, open, back } = usePane();
+  const roomShown = useRef(!phone);
+  const openRoom = useCallback((roomId: string) => open({ at: "room", roomId }), [open]);
+  const { state, members, actions } = useChat(me, onSignedOut, roomShown, openRoom);
   const [dialog, setDialog] = useState<Dialog>("none");
-  const [showAccount, setShowAccount] = useState(false);
   const [query, setQuery] = useState("");
   // Each submit is a new search, even of the same words: the index may
   // have caught up since.
   const [searching, setSearching] = useState<{ query: string; n: number } | null>(null);
 
-  if (showAccount) {
+  const active = state.rooms.find((r) => r.id === state.activeRoomId) ?? null;
+  // The room opened on a phone can go away (left, deleted, removed). The
+  // reducer then picks another active room; a phone goes back to the list.
+  const paneRoomReady = pane.at === "room" && (searching !== null || active?.id === pane.roomId);
+  const atList = phone && !paneRoomReady;
+  const accountShown = pane.at === "account";
+  useEffect(() => {
+    roomShown.current = !atList && !accountShown;
+  }, [atList, accountShown]);
+
+  const select = (roomId: string) => {
+    setSearching(null);
+    actions.select(roomId);
+    openRoom(roomId);
+  };
+  const joined = (room: RoomInfo) => {
+    setSearching(null);
+    actions.joined(room);
+    openRoom(room.id);
+  };
+
+  if (accountShown) {
     return (
-      <div>
-        <button type="button" className="link back" onClick={() => setShowAccount(false)}>
+      <div className="account">
+        <button type="button" className="link back" onClick={back}>
           <Icon name="back" />
           Back to chat
         </button>
@@ -34,7 +59,6 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
     );
   }
 
-  const active = state.rooms.find((r) => r.id === state.activeRoomId) ?? null;
   const rooms = state.rooms.filter((r) => r.kind !== "dm");
   const dms = state.rooms.filter((r) => r.kind === "dm");
   // A `<Modal>` is a real modal dialog: while one is open the rest of the page
@@ -42,9 +66,17 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
   // or tabbed to until it closes. Without this a send fired right after opening
   // a dialog could land in the previously active room.
   const dialogOpen = dialog !== "none";
+  const notice = state.notice && (
+    <div className="notice" role="status">
+      {state.notice}
+      <button type="button" className="link" onClick={actions.dismissNotice}>
+        Dismiss
+      </button>
+    </div>
+  );
 
   return (
-    <div className="chat">
+    <div className={`chat ${atList ? "at-list" : "at-room"}`}>
       <aside className="sidebar" aria-label="Rooms" inert={dialogOpen}>
         <div className="sidebar-head">
           <span className="brand">
@@ -54,12 +86,16 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           <ConnectionPill state={state.connection} />
         </div>
 
+        {atList && notice}
+
         <form
           className="search-box"
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            if (query.trim() !== "") setSearching((prev) => ({ query: query.trim(), n: (prev?.n ?? 0) + 1 }));
+            if (query.trim() === "") return;
+            setSearching((prev) => ({ query: query.trim(), n: (prev?.n ?? 0) + 1 }));
+            open({ at: "room", roomId: null });
           }}
         >
           <Icon name="search" />
@@ -69,21 +105,20 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
             placeholder="Search messages"
             value={query}
             maxLength={200}
+            enterKeyHint="search"
             onChange={(e) => setQuery(e.target.value)}
           />
         </form>
 
         <nav>
           <SidebarSection title="Rooms">
+            {atList && rooms.length === 0 && <li className="hint list-hint">No rooms yet. Browse the public ones to join in.</li>}
             {rooms.map((room) => (
               <RoomButton
                 key={room.id}
                 room={room}
-                active={!searching && room.id === state.activeRoomId}
-                onSelect={(id) => {
-                  setSearching(null);
-                  actions.select(id);
-                }}
+                active={!atList && !searching && room.id === state.activeRoomId}
+                onSelect={select}
               />
             ))}
           </SidebarSection>
@@ -104,11 +139,8 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
               <RoomButton
                 key={room.id}
                 room={room}
-                active={!searching && room.id === state.activeRoomId}
-                onSelect={(id) => {
-                  setSearching(null);
-                  actions.select(id);
-                }}
+                active={!atList && !searching && room.id === state.activeRoomId}
+                onSelect={select}
               >
                 <PresenceDot status={room.dm_peer ? state.presence[room.dm_peer.id] : undefined} />
               </RoomButton>
@@ -123,7 +155,7 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
         </nav>
 
         <div className="sidebar-foot">
-          <button type="button" className="link" title="Account" onClick={() => setShowAccount(true)}>
+          <button type="button" className="link" title="Account" onClick={() => open({ at: "account" })}>
             <Icon name="account" className="icon-md" />
             {me.display_name}
           </button>
@@ -132,28 +164,26 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
       </aside>
 
       <main className="room" inert={dialogOpen}>
-        {state.notice && (
-          <div className="notice" role="status">
-            {state.notice}
-            <button type="button" className="link" onClick={actions.dismissNotice}>
-              Dismiss
-            </button>
-          </div>
+        {notice}
+        {phone && !atList && state.connection !== "live" && (
+          <p className="notice" role="status">
+            Reconnecting…
+          </p>
         )}
-        {searching ? (
+        {atList ? null : searching ? (
           <SearchPanel
             key={`${searching.n}:${searching.query}`}
             query={searching.query}
             state={state}
             actions={actions}
-            onOpen={(roomId) => {
+            onOpen={select}
+            onClose={() => {
               setSearching(null);
-              actions.select(roomId);
+              if (phone) back();
             }}
-            onClose={() => setSearching(null)}
           />
         ) : active ? (
-          <RoomView key={active.id} me={me} room={active} state={state} members={members} actions={actions} locked={dialogOpen} />
+          <RoomView key={active.id} me={me} room={active} state={state} members={members} actions={actions} locked={dialogOpen} onBack={phone ? back : undefined} />
         ) : (
           <div className="empty">
             <Icon name="chats" className="icon-xl" />
@@ -166,9 +196,9 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
         )}
       </main>
 
-      {dialog === "newRoom" && <NewRoomDialog onClose={() => setDialog("none")} onCreated={actions.joined} />}
-      {dialog === "browse" && <BrowseDialog onClose={() => setDialog("none")} onJoined={actions.joined} />}
-      {dialog === "newDm" && <NewDmDialog onClose={() => setDialog("none")} onOpened={actions.joined} />}
+      {dialog === "newRoom" && <NewRoomDialog onClose={() => setDialog("none")} onCreated={joined} />}
+      {dialog === "browse" && <BrowseDialog onClose={() => setDialog("none")} onJoined={joined} />}
+      {dialog === "newDm" && <NewDmDialog onClose={() => setDialog("none")} onOpened={joined} />}
     </div>
   );
 }
@@ -317,7 +347,7 @@ function BrowseDialog({ onClose, onJoined }: { onClose: () => void; onJoined: (r
           {rooms.map((room) => (
             <li key={room.id}>
               <span>
-                # {room.name} <span className="hint">· {room.member_count} members</span>
+                # {room.name} <span className="hint">· {room.member_count} {room.member_count === 1 ? "member" : "members"}</span>
               </span>
               {room.joined ? (
                 <span className="hint">Joined</span>
@@ -348,7 +378,7 @@ function NewDmDialog({ onClose, onOpened }: { onClose: () => void; onOpened: (ro
       <form onSubmit={submit}>
         <div className="field">
           <label htmlFor="dm-handle">Their handle</label>
-          <input id="dm-handle" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@handle" autoFocus />
+          <input id="dm-handle" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@handle" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus />
         </div>
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" disabled={busy || handle.trim() === ""}>

@@ -6,8 +6,8 @@ export function unique(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 }
 
-export async function signUp(browser: Browser, handle: string): Promise<Page> {
-  const context = await browser.newContext();
+export async function signUp(browser: Browser, handle: string, viewport?: { width: number; height: number }): Promise<Page> {
+  const context = await browser.newContext(viewport ? { viewport } : {});
   const page = await context.newPage();
   await page.goto("/");
   await page.getByRole("button", { name: "Create one" }).click();
