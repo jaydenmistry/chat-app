@@ -1025,7 +1025,12 @@ button.older {
 /* --- Typing + composer ---------------------------------------------------- */
 
 .typing {
-  min-height: 1.3em;
+  /* As tall empty as with text, so the messages above never move. */
+  min-height: calc(1.4em + 4px);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 0;
   padding: 2px var(--s5);
   font-size: 0.8rem;
