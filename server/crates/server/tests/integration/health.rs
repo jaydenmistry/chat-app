@@ -94,6 +94,7 @@ pub async fn security_headers_are_set(infra: Arc<Infra>) {
         csp.contains("script-src 'self'"),
         "strict script-src: {csp}"
     );
+    assert!(!csp.contains("unsafe-"), "nothing inline: {csp}");
     assert!(csp.contains("frame-ancestors 'none'"), "no framing: {csp}");
     assert!(
         csp.contains("upgrade-insecure-requests"),

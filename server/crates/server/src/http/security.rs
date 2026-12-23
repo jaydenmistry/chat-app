@@ -3,12 +3,10 @@
 //!
 //! The content security policy is strict: `script-src 'self'` only — the built
 //! SPA loads external hashed modules and has no inline script, so no
-//! `'unsafe-inline'`/`'unsafe-eval'` is needed. `style-src` allows
-//! `'unsafe-inline'` because the client sets a few dynamic CSS custom
-//! properties through the `style` attribute; style injection is low risk and
-//! there is no HTML-injection vector (all user content is rendered as React
-//! text). The WebSocket connects same-origin, which `connect-src 'self'`
-//! covers.
+//! `'unsafe-inline'`/`'unsafe-eval'` is needed. `style-src` is `'self'` too:
+//! all styling is in the built stylesheet, never in `style` attributes or
+//! `<style>` elements. The WebSocket connects same-origin, which
+//! `connect-src 'self'` covers.
 //!
 //! `Strict-Transport-Security` and `upgrade-insecure-requests` are emitted only
 //! when the app is served over HTTPS (`PUBLIC_URL` is `https://`), so plain
@@ -29,8 +27,8 @@ use axum::{
 
 /// Directives shared by both modes. Production appends
 /// `upgrade-insecure-requests`.
-const CSP_BASE: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
-const CSP_HTTPS: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests";
+const CSP_BASE: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP_HTTPS: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests";
 
 /// Two years, with subdomains, and `preload`-eligible. Only sent over HTTPS.
 const HSTS: &str = "max-age=63072000; includeSubDomains; preload";

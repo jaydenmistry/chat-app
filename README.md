@@ -77,13 +77,13 @@ Security was treated as a first-class requirement, audited, and verified against
 - **Passwords** — Argon2id at OWASP parameters, hashed on a blocking pool behind a semaphore so a login flood can't exhaust memory. Unknown-email logins verify against a dummy hash to keep timing constant.
 - **GitHub OAuth** — authorization-code flow with **PKCE (S256)** and a single-use, browser-bound `state`, which closes login-CSRF.
 - **CSRF / cross-origin** — every state-changing request and every WebSocket upgrade must carry an `Origin` that exactly matches the allow-list.
-- **Security headers** (verifiable on the live site) — a strict `Content-Security-Policy` (`script-src 'self'`, no inline scripts), `Strict-Transport-Security` with `preload`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and cross-origin opener/resource isolation.
+- **Security headers** (verifiable on the live site) — a strict `Content-Security-Policy` (no inline scripts or styles), `Strict-Transport-Security` with `preload`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and cross-origin opener/resource isolation.
 - **Abuse controls** — shared token-bucket rate limits on sends, edits, logins, sign-ups and room/DM creation; frame, message and membership caps; and per-user/per-IP socket limits.
 - **Supply chain** — every dependency is pinned to an exact version, every GitHub Action is pinned to a commit SHA, and `cargo-deny` gates advisories, licenses and sources in CI.
 
 ```console
 $ curl -sI https://chat.jmistry.com | grep -i content-security-policy
-content-security-policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
+content-security-policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'; upgrade-insecure-requests
 ```
 
 ---
