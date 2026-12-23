@@ -281,6 +281,8 @@ function MessageList({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  // True from typing or sending until the reader next touches, clicks or scrolls.
+  const typing = useRef(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   // Touch screens have no hover: tapping a message shows its actions.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -300,6 +302,25 @@ function MessageList({
     });
     observer.observe(el);
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onType = () => {
+      typing.current = true;
+    };
+    const onOther = (event: Event) => {
+      // Keys outside a text box can scroll the list (Page Up).
+      typing.current = event.type === "keydown" && event.target instanceof HTMLTextAreaElement;
+    };
+    const types = ["input", "submit"];
+    const others = ["pointerdown", "touchstart", "wheel", "keydown"];
+    const options = { capture: true, passive: true };
+    for (const type of types) document.addEventListener(type, onType, options);
+    for (const type of others) document.addEventListener(type, onOther, options);
+    return () => {
+      for (const type of types) document.removeEventListener(type, onType, options);
+      for (const type of others) document.removeEventListener(type, onOther, options);
+    };
   }, []);
 
   useEffect(() => {
@@ -329,6 +350,12 @@ function MessageList({
     const el = scroller.current;
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    // iPhones move the list off the bottom on each key typed. That isn't the
+    // reader scrolling up, so go back.
+    if (!atBottom && stickToBottom.current && typing.current) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
     stickToBottom.current = atBottom;
     if (atBottom) markIfRead();
   };

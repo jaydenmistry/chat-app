@@ -48,3 +48,44 @@ test("nothing is wider than a small phone's screen", async ({ browser }) => {
   await expect(page.getByRole("complementary", { name: "Members" })).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
+
+test("typing doesn't move the messages off the bottom", async ({ browser }) => {
+  const page = await signUp(browser, unique("ada"), { width: 390, height: 500 });
+  await createRoom(page, unique("room"));
+  await send(page, Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n"));
+  await expect(messages(page)).toHaveCount(1);
+  const list = page.getByRole("log");
+  const fromBottom = () => list.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  await expect.poll(fromBottom).toBeLessThan(2);
+
+  // Do what an iPhone does on every key (measured from a recording).
+  await list.evaluate((el) => {
+    document.addEventListener("input", () => {
+      el.scrollTop -= 71;
+      el.dataset.moved = String(Number(el.dataset.moved ?? 0) + 1);
+    });
+  });
+  const box = page.getByRole("textbox", { name: /^Message/ });
+  await box.pressSequentially("hi");
+  await expect(list).toHaveAttribute("data-moved", "2");
+  await expect.poll(fromBottom).toBeLessThan(2);
+
+  // Sending empties the box, which can move the list the same way.
+  await list.evaluate((el) => {
+    document.addEventListener("submit", () => setTimeout(() => (el.scrollTop -= 71), 50), { once: true });
+  });
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(messages(page)).toHaveCount(2);
+  await page.waitForTimeout(200);
+  await expect.poll(fromBottom).toBeLessThan(2);
+
+  // Someone reading further up is left where they are.
+  await list.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -200 }));
+    el.scrollTop -= 200;
+  });
+  await expect.poll(fromBottom).toBeGreaterThan(190);
+  await box.pressSequentially("!");
+  await expect(list).toHaveAttribute("data-moved", "3");
+  await expect.poll(fromBottom).toBeGreaterThan(190);
+});
