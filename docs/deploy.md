@@ -70,6 +70,10 @@ deploy, and day-two operations.
      waiting for the tests. Pushing a git tag does still deploy directly.
    - Auto-deploy has to stay on: when it is off, Dokploy refuses the webhook
      too.
+   - To check it, push to `main` and watch the site: it should restart once,
+     after CI finishes. A restart while CI is still running means Dokploy is
+     still deploying on push: reload its page to see that "On Tag" was saved,
+     and look for a second application that uses this repository.
    - The URL lets anyone who has it start a deploy, so treat it as a secret.
 6. Deploy. The `migrate` service runs the Postgres and Scylla migrations once
    and exits; the two `server` replicas start only after it succeeds.
