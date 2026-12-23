@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ApiRequestError, api } from "../api";
+import { Icon } from "../icons";
 import type { Member } from "../protocol/generated/Member";
 import type { Me } from "../protocol/generated/Me";
 import type { Message } from "../protocol/generated/Message";
@@ -57,11 +58,12 @@ export function RoomView({
       <header className="room-head">
         <h1>
           {room.kind === "dm" && <PresenceDot status={room.dm_peer ? state.presence[room.dm_peer.id] : undefined} />}
-          {roomLabel(room)}
+          <span className="room-name">{roomLabel(room)}</span>
         </h1>
         <div className="room-actions">
           {room.kind !== "dm" && (
-            <button type="button" className="secondary small" onClick={() => setShowMembers(!showMembers)}>
+            <button type="button" className="secondary small members-toggle" onClick={() => setShowMembers(!showMembers)}>
+              <Icon name="members" />
               Members ({members.length})
             </button>
           )}
@@ -76,7 +78,8 @@ export function RoomView({
                 })
               }
             >
-              Invite link
+              <Icon name="link" />
+              <span className="action-label">Invite link</span>
             </button>
           )}
           {room.kind !== "dm" && !isOwner && (
@@ -90,7 +93,8 @@ export function RoomView({
                 })
               }
             >
-              Leave
+              <Icon name="leave" />
+              <span className="action-label">Leave</span>
             </button>
           )}
           {isOwner && room.kind !== "dm" && (
@@ -105,7 +109,8 @@ export function RoomView({
                 })
               }
             >
-              Delete
+              <Icon name="trash" />
+              <span className="action-label">Delete</span>
             </button>
           )}
         </div>
@@ -141,7 +146,7 @@ export function RoomView({
               {members.map((m) => (
                 <li key={m.user.id}>
                   <PresenceDot status={m.user.id === me.id ? "online" : state.presence[m.user.id]} />
-                  <span>
+                  <span className="member-name">
                     {m.user.display_name} <span className="hint">@{m.user.handle}</span>
                     {m.role === "owner" && <span className="badge">owner</span>}
                   </span>
@@ -309,7 +314,10 @@ function MessageList({
         </button>
       )}
       {loaded && !hasOlder && items.length === 0 && pending.length === 0 && (
-        <p className="hint centered-text">No messages yet. Say hello.</p>
+        <div className="hint centered-text">
+          <Icon name="chats" className="icon-xl" />
+          <p>No messages yet. Say hello.</p>
+        </div>
       )}
       {items.map((m) => (
         <MessageItem
@@ -419,34 +427,39 @@ function MessageItem({
           <span className="message-actions">
             <button
               type="button"
-              className="link small"
+              className="icon-button"
               aria-label="Add reaction"
+              title="Add reaction"
               aria-expanded={picking}
               onClick={() => setPicking(!picking)}
             >
-              React
+              <Icon name="react" />
             </button>
             {mine && (
               <>
                 <button
                   type="button"
-                  className="link small"
+                  className="icon-button"
+                  aria-label="Edit"
+                  title="Edit"
                   onClick={() => {
                     setDraft(m.content);
                     setEditing(true);
                   }}
                 >
-                  Edit
+                  <Icon name="edit" />
                 </button>
                 <button
                   type="button"
-                  className="link small"
+                  className="icon-button danger"
+                  aria-label="Delete"
+                  title="Delete"
                   disabled={busy}
                   onClick={() => {
                     if (window.confirm("Delete this message?")) void run(() => actions.remove(m.room_id, m.id));
                   }}
                 >
-                  Delete
+                  <Icon name="trash" />
                 </button>
               </>
             )}
@@ -564,8 +577,14 @@ function Composer({ roomId, actions, label, locked }: { roomId: string; actions:
       />
       <div className="composer-side">
         {tooLong && <span className="error">{bytes}/{MAX_CONTENT_BYTES} bytes</span>}
-        <button type="submit" disabled={locked || text.trim() === "" || tooLong}>
-          Send
+        <button
+          type="submit"
+          className="send"
+          aria-label="Send"
+          title="Send"
+          disabled={locked || text.trim() === "" || tooLong}
+        >
+          <Icon name="send" />
         </button>
       </div>
     </form>

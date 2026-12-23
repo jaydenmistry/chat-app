@@ -5,8 +5,7 @@
    with content scrolling under them, a real type scale with size-specific
    tracking, instant feedback on press, spring-like transitions that respect
    prefers-reduced-motion, and a system-font-first stack. All styling lives
-   here (no inline styles) so the strict `script-src 'self'` CSP holds; a few
-   dynamic values arrive as CSS custom properties.
+   here (no inline styles) so the strict `style-src 'self'` CSP holds.
    =========================================================================== */
 
 :root {
@@ -274,6 +273,69 @@ button.secondary.danger {
   color: var(--danger-text);
 }
 
+/* --- Icons ----------------------------------------------------------------- */
+
+/* Sized in em so they follow the text beside them and the user's font size. */
+.icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+.icon-sm {
+  width: 0.9em;
+  height: 0.9em;
+}
+.icon-md {
+  width: 1.35em;
+  height: 1.35em;
+}
+.icon-lg {
+  width: 1.6em;
+  height: 1.6em;
+}
+.icon-xl {
+  width: 3rem;
+  height: 3rem;
+  justify-self: center;
+  color: var(--label-3);
+}
+
+.logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.logo-lg {
+  width: 60px;
+  height: 60px;
+  margin-bottom: var(--s4);
+}
+
+/* A control that is only an icon; it always carries an aria-label. */
+button.icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--label-2);
+}
+button.icon-button:hover,
+button.icon-button[aria-expanded="true"] {
+  background: var(--fill);
+  color: var(--accent);
+}
+button.icon-button.danger:hover {
+  color: var(--danger-text);
+}
+@media (hover: none) {
+  button.icon-button {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 /* --- Inputs --------------------------------------------------------------- */
 
 input,
@@ -412,6 +474,13 @@ fieldset.field label {
   background: var(--fill-2);
   border-radius: var(--r-md);
 }
+.session-icon {
+  color: var(--label-2);
+}
+.sessions li > div {
+  flex: 1;
+  min-width: 0;
+}
 .sessions li strong {
   font-weight: 600;
 }
@@ -428,6 +497,7 @@ fieldset.field label {
   background: var(--fill);
   color: var(--label-2);
   vertical-align: middle;
+  white-space: nowrap;
 }
 
 /* --- Chat shell ----------------------------------------------------------- */
@@ -460,6 +530,11 @@ fieldset.field label {
   justify-content: space-between;
   gap: var(--s2);
   padding: var(--s1) var(--s2);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
 }
 .sidebar-head strong {
   font-size: 1.25rem;
@@ -532,7 +607,11 @@ fieldset.field label {
   margin-top: 6px;
 }
 .sidebar-actions button {
-  flex: 1;
+  flex: 1 1 auto;
+  gap: 6px;
+  padding-left: var(--s2);
+  padding-right: var(--s2);
+  white-space: nowrap;
 }
 
 .sidebar-foot {
@@ -544,6 +623,8 @@ fieldset.field label {
   border-top: 1px solid var(--separator);
 }
 .sidebar-foot .link {
+  display: inline-flex;
+  gap: 6px;
   font-weight: 600;
   color: var(--label);
 }
@@ -654,6 +735,7 @@ fieldset.field label {
 }
 
 .room-actions {
+  position: relative;
   display: flex;
   gap: 6px;
   flex: none;
@@ -761,16 +843,6 @@ fieldset.field label {
 .message:focus-within .message-actions {
   opacity: 1;
   transform: none;
-}
-.message-actions .link {
-  color: var(--label);
-  padding: 2px 8px;
-  font-size: 0.8rem;
-  font-weight: 500;
-}
-.message-actions .link:hover {
-  text-decoration: none;
-  color: var(--accent);
 }
 @media (hover: none) {
   .message-actions {
@@ -899,9 +971,10 @@ button.older {
 .members li:hover {
   background: var(--fill-2);
 }
-.members li > span {
+.member-name {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .members li .link {
   width: auto;
@@ -948,10 +1021,12 @@ button.older {
   align-content: end;
   gap: var(--s1);
 }
-.composer-side button {
-  width: auto;
-  border-radius: var(--r-pill);
-  padding: 10px 18px;
+.composer-side .send {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.15rem;
 }
 
 /* --- Notices, empty states ------------------------------------------------ */
@@ -995,6 +1070,11 @@ button.older {
 .centered-text {
   text-align: center;
   margin: auto 0;
+  display: grid;
+  gap: var(--s2);
+}
+.centered-text p {
+  margin: 0;
 }
 
 /* --- Modals / sheets ------------------------------------------------------ */
@@ -1048,6 +1128,8 @@ button.older {
 
 /* Account back link. */
 button.back {
+  display: inline-flex;
+  gap: 6px;
   width: auto;
   margin: var(--s4) var(--s4) 0;
   background: var(--fill);
@@ -1058,7 +1140,19 @@ button.back {
 
 /* --- Search --------------------------------------------------------------- */
 
+.search-box {
+  position: relative;
+}
+.search-box .icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--label-2);
+  pointer-events: none;
+}
 .search-box input {
+  padding-left: 36px;
   width: 100%;
   background: var(--fill);
   border-radius: var(--r-md);
@@ -1156,8 +1250,25 @@ button.result .content {
     max-width: 86%;
   }
   /* The members panel would cover the conversation; it opens elsewhere. */
-  .members {
+  .members,
+  button.members-toggle {
     display: none;
+  }
+  /* Room actions shrink to their icons, so the room name keeps its space. The
+     labels stay in the accessibility tree. */
+  .room-actions .action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .room-actions button.small {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 1rem;
   }
   /* Comfortable touch targets. */
   button.small,

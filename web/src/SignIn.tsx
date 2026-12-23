@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { ApiRequestError, GITHUB_START_URL, api } from "./api";
+import { GitHubMark, Icon, Logo } from "./icons";
 import type { Me } from "./protocol/generated/Me";
 
 type Mode = "login" | "signup";
@@ -66,6 +67,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   return (
     <main className="centered">
       <section className="card" aria-labelledby="signin-title">
+        <Logo className="logo-lg" />
         <h1 id="signin-title">{mode === "login" ? "Sign in" : "Create an account"}</h1>
 
         <form onSubmit={submit} noValidate>
@@ -111,10 +113,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
         <div className="alternatives">
           {github && (
             <a className="button secondary" href={GITHUB_START_URL}>
+              <GitHubMark />
               Sign in with GitHub
             </a>
           )}
           <button type="button" className="secondary" disabled={busy} onClick={() => void run(api.guest)}>
+            <Icon name="account" className="icon-md" />
             Try as guest
           </button>
           <p className="hint">Guest accounts and their messages are deleted after 24 hours.</p>

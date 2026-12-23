@@ -145,6 +145,7 @@ services:
     # would break a later `pnpm install` there.
     volumes:
       - ./web/src:/web/src
+      - ./web/public:/web/public
       - ./web/index.html:/web/index.html:ro
       - ./web/package.json:/web/package.json:ro
       - ./web/pnpm-lock.yaml:/web/pnpm-lock.yaml:ro

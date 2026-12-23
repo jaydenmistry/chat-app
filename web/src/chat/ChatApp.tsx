@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Account } from "../Account";
 import { ApiRequestError, api } from "../api";
+import { Icon, Logo } from "../icons";
 import type { Me } from "../protocol/generated/Me";
 import type { PublicRoom } from "../protocol/generated/PublicRoom";
 import type { Message } from "../protocol/generated/Message";
@@ -25,7 +26,8 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
     return (
       <div>
         <button type="button" className="link back" onClick={() => setShowAccount(false)}>
-          ← Back to chat
+          <Icon name="back" />
+          Back to chat
         </button>
         <Account me={me} onSignedOut={onSignedOut} />
       </div>
@@ -45,7 +47,10 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
     <div className="chat">
       <aside className="sidebar" aria-label="Rooms" inert={dialogOpen}>
         <div className="sidebar-head">
-          <strong>Chat</strong>
+          <span className="brand">
+            <Logo />
+            <strong>Chat</strong>
+          </span>
           <ConnectionPill state={state.connection} />
         </div>
 
@@ -57,6 +62,7 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
             if (query.trim() !== "") setSearching((prev) => ({ query: query.trim(), n: (prev?.n ?? 0) + 1 }));
           }}
         >
+          <Icon name="search" />
           <input
             type="search"
             aria-label="Search messages"
@@ -84,10 +90,12 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           <div className="sidebar-actions">
             {!me.is_guest && (
               <button type="button" className="secondary small" onClick={() => setDialog("newRoom")}>
+                <Icon name="plus" />
                 New room
               </button>
             )}
             <button type="button" className="secondary small" onClick={() => setDialog("browse")}>
+              <Icon name="compass" />
               Browse rooms
             </button>
           </div>
@@ -108,13 +116,15 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           </SidebarSection>
           <div className="sidebar-actions">
             <button type="button" className="secondary small" onClick={() => setDialog("newDm")}>
+              <Icon name="compose" />
               New message
             </button>
           </div>
         </nav>
 
         <div className="sidebar-foot">
-          <button type="button" className="link" onClick={() => setShowAccount(true)}>
+          <button type="button" className="link" title="Account" onClick={() => setShowAccount(true)}>
+            <Icon name="account" className="icon-md" />
             {me.display_name}
           </button>
           <span className="hint">@{me.handle}</span>
@@ -146,8 +156,10 @@ export function ChatApp({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           <RoomView key={active.id} me={me} room={active} state={state} members={members} actions={actions} locked={dialogOpen} />
         ) : (
           <div className="empty">
+            <Icon name="chats" className="icon-xl" />
             <p>You're not in any rooms yet.</p>
             <button type="button" onClick={() => setDialog("browse")}>
+              <Icon name="compass" />
               Browse public rooms
             </button>
           </div>
@@ -200,6 +212,7 @@ function RoomButton({
       >
         {children}
         <span className="room-name">{roomLabel(room)}</span>
+        {room.kind === "private" && <Icon name="lock" label="private" className="icon-sm" />}
         {unreadLabel(room) && (
           <span className="unread" aria-label={`${unreadLabel(room)} unread`}>
             {unreadLabel(room)}
@@ -404,6 +417,7 @@ function SearchPanel({
       <header className="room-head">
         <h1>Results for “{query}”</h1>
         <button type="button" className="secondary small" onClick={onClose}>
+          <Icon name="close" />
           Close
         </button>
       </header>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
+import { Icon } from "./icons";
 import type { Me } from "./protocol/generated/Me";
 import type { SessionInfo } from "./protocol/generated/SessionInfo";
 
@@ -59,6 +60,7 @@ export function Account({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           <ul className="sessions">
             {sessions.map((session) => (
               <li key={session.id}>
+                <Icon name={isPhone(session.user_agent) ? "phone" : "desktop"} className="icon-lg session-icon" />
                 <div>
                   <strong>{describeAgent(session.user_agent)}</strong>
                   {session.current && <span className="badge">this device</span>}
@@ -75,6 +77,7 @@ export function Account({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
         )}
 
         <button type="button" onClick={() => void signOut()}>
+          <Icon name="leave" />
           Sign out
         </button>
       </section>
@@ -84,6 +87,10 @@ export function Account({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString();
+}
+
+function isPhone(userAgent: string | null): boolean {
+  return /Android|iPhone|iPad|Mobile/.test(userAgent ?? "");
 }
 
 /** A short label for a user agent string. Good enough for a session list. */
