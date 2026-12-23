@@ -52,6 +52,7 @@ const TESTS: &[(&str, TestFn)] = tests![
     health::unknown_api_routes_are_json_404,
     health::metrics_report_activity,
     health::security_headers_are_set,
+    health::missing_static_files_are_404,
     migrations::scylla_migrations_apply_once,
     ids::instances_get_distinct_worker_ids,
     ids::a_stolen_lease_stops_ids_and_moves_on,

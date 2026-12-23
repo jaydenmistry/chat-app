@@ -198,3 +198,30 @@ pub async fn metrics_report_activity(infra: Arc<Infra>) {
 
     app.stop().await;
 }
+
+/// Static files are served as they are and client-side routes get the page,
+/// but a missing file is a 404: a CDN would otherwise cache the page as it.
+pub async fn missing_static_files_are_404(infra: Arc<Infra>) {
+    let dir = std::env::temp_dir().join(format!("chat-static-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("index.html"), "the page").unwrap();
+    std::fs::write(dir.join("assets/app.js"), "the script").unwrap();
+    let app = TestApp::spawn_with(&infra, |config| config.static_dir = Some(dir.clone())).await;
+
+    for (path, body) in [
+        ("/", "the page"),
+        ("/invite/abc_DEF-123", "the page"),
+        ("/assets/app.js", "the script"),
+    ] {
+        let resp = app.get(path).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{path}");
+        assert_eq!(resp.text().await.unwrap(), body, "{path}");
+    }
+    for path in ["/favicon.ico", "/assets/old.js"] {
+        let resp = app.get(path).send().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(resp.headers()["cache-control"], "no-store", "{path}");
+        assert!(resp.headers().contains_key("content-security-policy"));
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

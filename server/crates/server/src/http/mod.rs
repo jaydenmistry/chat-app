@@ -16,7 +16,10 @@ use std::time::Duration;
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderMap, StatusCode, header::AUTHORIZATION},
+    http::{
+        HeaderMap, StatusCode,
+        header::{AUTHORIZATION, CACHE_CONTROL},
+    },
     middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -55,6 +58,24 @@ async fn metrics(State(state): State<AppState>, headers: HeaderMap) -> Response 
         crate::observe::render().await.into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
+    }
+}
+
+/// Runs when no static file matched. A path that names a file (its last segment
+/// has a dot; no client-side route does) is a 404. Answering it with index.html
+/// would let a CDN cache the page as that icon or script. `no-store` keeps the
+/// 404 itself from outliving the deploy that adds the file.
+async fn missing_file_is_404(req: Request, next: middleware::Next) -> Response {
+    let names_a_file = req
+        .uri()
+        .path()
+        .rsplit('/')
+        .next()
+        .is_some_and(|segment| segment.contains('.'));
+    if names_a_file {
+        (StatusCode::NOT_FOUND, [(CACHE_CONTROL, "no-store")]).into_response()
+    } else {
+        next.run(req).await
     }
 }
 
@@ -114,7 +135,9 @@ pub fn router(state: AppState) -> Router {
     if let Some(dir) = &state.config.static_dir {
         // The SPA: real files as they are, every other path gets index.html
         // so client-side routes survive a reload.
-        let index = ServeFile::new(dir.join("index.html"));
+        let index = Router::new()
+            .fallback_service(ServeFile::new(dir.join("index.html")))
+            .layer(middleware::from_fn(missing_file_is_404));
         app = app.fallback_service(ServeDir::new(dir).fallback(index));
     }
 
