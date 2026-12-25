@@ -8,7 +8,7 @@ type Mode = "login" | "signup";
 /** Field-level errors from `invalid_input` and `conflict` responses. */
 type FieldErrors = Partial<Record<"email" | "password" | "handle" | "display_name", string>>;
 
-export function SignIn({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
+export function SignIn({ onSignedIn, initialError }: { onSignedIn: (me: Me) => void; initialError?: string | undefined }) {
   const [mode, setMode] = useState<Mode>("login");
   const [github, setGithub] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +16,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (me: Me) => void }) {
   const [formError, setFormError] = useState<string | null>(() =>
     new URLSearchParams(window.location.search).get("auth_error") === "github"
       ? "GitHub sign-in didn't complete. Please try again."
-      : null,
+      : (initialError ?? null),
   );
 
   useEffect(() => {

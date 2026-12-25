@@ -2,7 +2,7 @@
 
 A real-time chat platform built from the ground up in Rust and React — public rooms, private rooms, direct messages, presence, typing indicators, read receipts, edits, reactions and full-text search, all delivered live over WebSockets and designed to run as multiple stateless instances behind a load balancer.
 
-**Live demo → [chat.jmistry.com](https://chat.jmistry.com)**
+**Live demo → [chat.jmistry.com](https://chat.jmistry.com)** ([open it as a guest](https://chat.jmistry.com/?guest), no account needed)
 
 ![Rust](https://img.shields.io/badge/Rust-1.99-000000?logo=rust&logoColor=white)
 ![axum](https://img.shields.io/badge/axum-0.8-5E5DF0)

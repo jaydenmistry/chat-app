@@ -43,6 +43,18 @@ test("try as guest, then sign out", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
+test("a guest link opens the general room", async ({ page }) => {
+  await page.goto("/?guest");
+  await expect(page.getByRole("complementary", { name: "Rooms" }).getByRole("button", { name: "# general" })).toBeVisible();
+  await expect(page.getByText(/^@guest_/)).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+
+  // Following the link again keeps the same guest.
+  const handle = (await page.getByText(/^@guest_/).textContent()) ?? "";
+  await page.goto("/?guest");
+  await expect(page.getByText(handle)).toBeVisible();
+});
+
 test("create an account, sign out, sign back in", async ({ page }) => {
   const handle = unique("e2e");
   const email = `${handle}@example.com`;

@@ -697,7 +697,8 @@ email with a password and then take over their GitHub sign-in, or the reverse.
 
 **Guest.** `POST /api/auth/guest` creates a user with a generated handle
 (`guest_` plus 6 random characters) and `expires_at = now + 24 h`, plus a session. It is rate
-limited per IP.
+limited per IP. The link `/?guest` does this without the sign-in card and
+joins the `general` demo room. It never replaces an existing session.
 
 **Origin checks.** Every state-changing REST request (POST, PUT, PATCH,
 DELETE) and every WebSocket upgrade must carry an `Origin` header that exactly
